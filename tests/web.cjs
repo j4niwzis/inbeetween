@@ -39,6 +39,9 @@ async function check(){
   clearTimeout(stop);
   console.log('mounted',d.querySelectorAll('button').length,'buttons',elm('counter')?.textContent);
   assert.equal(d.querySelectorAll('input[type=range]').length,3);
+  assert.equal(d.documentElement.lang,'en');
+  assert.equal(elm('play').textContent,'Play');
+  assert.equal(elm('add').textContent,'Set key');
   assert.equal(value('frame'),24);
   step();
   assert.ok(ctx.getImageData(0,0,1,1).data[3]===255);

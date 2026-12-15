@@ -1,28 +1,25 @@
-# Inbetween 02
+# Inbetween
 
-Редактор сгиба локтя на Skiff с программной 3D-графикой. Blender, Helena, сервер и интернет для просмотра не требуются. Файл build/Inbetween-02.html открывается в браузере с WebAssembly. Встроенный просмотрщик мессенджера может отключить скрипты.
+Inbetween is a C++26 animation editor built with Skiff. The current example is a 96-frame elbow flexion study at 24 fps. The desktop and WebAssembly front ends share the editor model and a CPU rasterizer.
 
-## Управление
+## Try the editor
 
-* Пуск воспроизводит цикл из 96 кадров, 24 кадра в секунду. Кнопки −1 и +1 сдвигают время на один кадр. Пробел и стрелки работают при фокусе вне ползунков.
-* Выберите кадр, задайте сгиб и нажмите «Поставить». Второй ключ на другом кадре запускает плавную циклическую интерполяцию между позами. «Убрать» удаляет ключ текущего кадра. «Очистить» возвращает базовый цикл. Ключи живут только до закрытия редактора.
-* Перетаскивание по сцене вращает камеру. «Облёт» работает даже на паузе. «Сброс» возвращает камеру, сохраняя позу.
-* «Сетка» подсвечивает границы четырёхугольников, «Кости» показывает оси сегментов поверх модели. Контур рассчитывается из глубины и границ материалов.
+1. Drag in the viewport to orbit the arm. **Reset** restores the camera without changing the pose.
+2. Pause, choose a frame, adjust **Elbow** and select **Set key**. Set a different angle on a second frame.
+3. Press **Play** to see a smooth loop through both poses. **Remove** deletes the current key. **Clear all** restores the sample motion.
+4. Toggle **Bones**, **Mesh** and **Outline** to inspect the geometry. **Orbit** runs even when playback is paused.
 
-## Что внутри
+Click the viewport to give it keyboard focus. Space toggles playback. The left and right arrow keys step through frames. Keys are currently held in memory and disappear when you close the editor.
 
-Координаты в миллиметрах, плечо 280 мм и предплечье 250 мм. Профиль рукава строится по кольцам с разным радиусом скругления снаружи и внутри. Складки задаются аналитически по положению вдоль рукава, углу вокруг руки и сгибу. Это процедурная модель без физического решателя и гарантий отсутствия самопересечений. Ладонь и пальцы собраны из отдельных перекрывающихся поверхностей. Плечевой сустав с торсом пока отсутствует. Центр и масштаб ортографической камеры подстраиваются под положение руки.
+## Build
 
-* src/arm.cpp содержит позу, геометрию, затенение, буфер глубины и растеризатор. Одни исходники для wasm32 и x86-64.
-* ui/page.cc задаёт дерево skiff.ui. skiff.app запускает его в браузере. state<Editor>, bound<Editor>, handle<Command> и model::over связывают компоненты с моделью. Hooks::frame обновляет модель и выводит кадр при изменении состояния.
-* ui/editor.hpp задаёт команды, ключи и интерполяцию. ui/browser.cc отвечает за передачу RGBA в Canvas 2D и связь с браузером при работе с клавиатурой и камерой.
-* src/render.cc — отдельный нативный экспорт базового движения в RGBA 960×640. Работа с ключами из HTML в нём не предусмотрена.
+Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Use matching versions of Clang, clang-scan-deps and the standard library modules. Start with a new build directory when changing toolchains.
 
-## Оконный редактор
+[cmake-everywhere](https://github.com/j4niwzis/cmake-everywhere) resolves the C++ dependencies. Its default AUTO policy checks eligible installed packages first. The first configure may need network access. The project keeps the bootstrap scripts in `cmake/` and dependency revisions in `cme-lock.json`. Check `cme-report.txt` in the build directory for the chosen packages.
 
-Для Linux нужны Ninja, CMake 4.3.4+, Clang с clang-scan-deps и libc++ той же версии с поддержкой модулей C++26 и import std. Для первого запуска CMake нужен доступ к GitHub. Рекомендуется современная сборка LLVM с установленным модулем std и libc++.modules.json.
+### Desktop on Linux
 
-```bash
+```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
 cmake --build build/desktop --target inbetween -j 2
@@ -30,45 +27,51 @@ ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
 
-Первая сборка подтягивает CME и зависимости. Уменьшите параллелизм до -j 1, если мало памяти. По умолчанию шрифты ищутся в /usr/share/fonts. Можно передать каталог шрифтов первым аргументом. Для русских надписей нужен шрифт с кириллицей. Клавиши пуска и покадрового перехода действуют после клика по сцене. Стрелки на ползунке меняют значение на единицу.
+Skiff opens an SDL3 window and draws with Skia. Pass a font directory as the first argument to override the Linux default of `/usr/share/fonts`. The scene test drives Skiff's input router without opening a window. It covers playback, camera drag, keyboard focus, sliders, keys and orbit.
 
-Оконная цель использует CMake из deps/framework, а версии skiff и skiff-widgets получает через CME по зафиксированным в нём ревизиям. Файлы в deps/skiff и deps/widgets используются напрямую при сборке WebAssembly. skiff.app требует тип страницы даже для окна, поэтому skiff.web собирается с хранилищем в памяти. При запуске монтируется только OnScene. WebView, браузер, Node и Emscripten для работы оконного приложения не нужны.
+### Browser
 
-* ui/page.cc задаёт одно дерево элементов и общую логику таймера и кадра.
-* ui/scene.hpp подключает SendButton, SliderBar и Text к состоянию Editor. Область просмотра показывает RGBA с сохранением пропорций и принимает перетаскивание.
-* ui/desktop.hpp запускает skiff.app.window с SDL3 и Skia. wake_in запрашивает пробуждение только при воспроизведении или облёте.
-* tests/scene.hpp проверяет маршрутизацию ввода через InputRouter без открытия окна. Запуск вручную через ./build/desktop/inbetween --check-scene.
+Activate the Emscripten SDK. The build uses emcmake, Python 3 and Node.js. The tested toolchain is Emscripten 7.0.5 with Clang 24, CMake 4.3.4 and Node 22.
 
-## Сборка для браузера
-
-Сборка проверена на Linux x86-64 с Emscripten 7.0.5 (Clang 24), Python 3 и Node 22. После активации SDK из корня проекта выполните
-
-```bash
+```sh
 bash tools/build-web.sh
 ```
 
-Модули собираются последовательно. Требуются em++, em-config, libc++ со std.cppm из SDK. В случае смены SDK или флагов используйте чистый каталог build/sk. Файл build/Inbetween-02.html автономен. Его создание не требует npm. Node также используется внутренними инструментами Emscripten при сборке.
+Open `build/Inbetween-02.html` in a browser with JavaScript and WebAssembly enabled. The file runs offline. The script builds one target at a time by default. Set `JOBS` to change parallelism.
 
-## Тесты веб-версии
+The following npm packages are only needed for the browser test. The test runs the compiled application in jsdom with a canvas implementation and a controlled clock.
 
-```bash
+```sh
 npm ci --ignore-scripts
 node tests/web.cjs
 ```
 
-Тест берёт готовый HTML, запускает скомпилированный Skiff в jsdom и проверяет обработку событий. Буфер изображения передаётся в @napi-rs/canvas. Тест записывает первый отрисованный кадр в build/viewport.png. Ограничения описаны в LIMITATIONS.md.
+### Raw RGBA export
 
-## Дополнительный экспорт
+```sh
+cmake --build build/desktop --target render
+./build/desktop/render 24 90 45 8 1 > frame.rgba
+```
 
-Для сборки нативного примера выполните bash tools/build-native.sh с компилятором C++20. Для ролика выполните bash tools/movie.sh с ffmpeg, libx264, drawtext и DejaVu Sans. Ролик демонстрирует геометрию из первого выпуска.
+Arguments are the zero-based frame number, bend, yaw, pitch in degrees and the display mask. The mask bits are 1 for outlines, 2 for bones and 4 for mesh edges. The output is 960×640 RGBA. With no arguments the command writes the full sample loop. Use `bash tools/movie.sh` with FFmpeg, libx264, drawtext and DejaVu Sans for the comparison clip.
 
-## Модули
+## Source layout
 
-В deps включены исходники используемых модулей с лицензиями из следующих ревизий.
+| Module | Responsibility |
+| --- | --- |
+| `inbetween.arm` | Procedural geometry, camera, shading and RGBA output |
+| `inbetween.editor` | Editor commands, keyframes and cyclic interpolation |
+| `inbetween.controls` | Control values and timeline overlays |
+| `inbetween.scene` | Native Skiff widgets and viewport interaction |
+| `inbetween.page` | Shared UI tree, model bindings and playback clock |
+| `inbetween.test.scene` | Desktop input and playback checks |
 
-* https://github.com/j4niwzis/skiff/tree/8ca3e9ec27356592186070be9db17f0de4cc96c6
-* https://github.com/j4niwzis/skiff-framework/tree/2d3dc66e8aa666971324661bd932b4a5d92f3700
-* https://github.com/j4niwzis/skiff-widgets/tree/eb795f57c2399c0b9ef8cb6075c4e3e75c8e7baa
-* https://github.com/j4niwzis/splice/tree/477464d7aa200fec2aebce5daed40a6dbcbb07b1
+The sleeve uses an analytic surface with prescribed creases. The sample rig places the elbow at the origin and adjusts framing with the pose. See [GitHub Issues](https://github.com/j4niwzis/inbeetween/issues) for known limitations, reproduction steps and acceptance tests.
 
-В версии 02 исходники модулей Skiff и splice восстановлены из указанных ревизий. SDK поддерживает enumerate и join_with. Код генератора страниц версии 01 в сборке не используется. В deps приложены лицензии библиотек и Emscripten.
+## Contributing
+
+Write code, documentation, issues and commit messages in English. Follow the [mux and Skiff style guide](https://github.com/j4niwzis/mux/blob/main/CODE_STYLE.md). Use named modules, keep platform APIs at the boundary, and format C++ with clang-format. Link changes to the relevant issue and describe how to verify the result.
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE).

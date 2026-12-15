@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Optional native renderer for comparison clips. No interface or Emscripten.
-set -eu
-mkdir -p build
-"${CXX:-c++}" -std=c++20 -O3 src/arm.cpp src/render.cc -o build/render
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo "$@"
+cmake --build build/desktop --target render --parallel "${JOBS:-1}"

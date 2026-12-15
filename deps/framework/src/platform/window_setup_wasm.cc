@@ -1,6 +1,0 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-export module skiff.platform.window_setup;
-export namespace skiff::platform::window_setup {
-inline constexpr const char *fonts = "";
-inline void graphics() {}
-}
