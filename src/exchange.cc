@@ -43,8 +43,10 @@ using Mode = std::variant<Drive, Mutual, Influence, Lag>;
 
 struct Together {};
 struct Inactive {};
+enum class Phase { free, sticking, sliding };
 struct Normal {
   Vector direction;
+  double friction{};
 };
 using Constraint = std::variant<Together, Inactive, Normal>;
 
@@ -55,12 +57,12 @@ struct SplitRequired : std::domain_error {
   explicit SplitRequired(collision::Impact hit)
       : std::domain_error("Split the proposed step at first contact"), impact(hit) {}
 };
-inline Constraint touching(const std::optional<collision::Impact>& hit) {
+inline Constraint touching(const std::optional<collision::Impact>& hit, double friction = 0) {
   if (!hit)
     return Inactive{};
   if (hit->time != 0)
     throw SplitRequired(*hit);
-  return Normal{hit->first.normal};
+  return Normal{hit->first.normal, friction};
 }
 struct Match {
   Constraint operator()(Step, const auto&, const auto&) const { return Together{}; }
@@ -98,6 +100,7 @@ struct Transfer {
   double driver_work{}, artistic_work{}, relative_work{};
   double residual{};
   unsigned sweeps{};
+  Phase phase = Phase::free;
 };
 struct Failure : std::runtime_error {
   Step step;
@@ -140,12 +143,34 @@ inline void validate(Boundary b) {
   if (!finite(b.velocity) || !std::isfinite(b.inverse_mass) || b.inverse_mass < 0)
     throw std::domain_error("Invalid solver boundary");
 }
-inline double residual(const Constraint& rule, Vector delta, const Transfer& record) {
+// Project the accumulated impulse. Clamping just the latest correction
+// would let multiple sweeps spend the same friction budget repeatedly.
+inline Vector contact_impulse(Normal law, Vector proposed) {
+  const auto n = law.direction;
+  const auto load = dot(proposed, n);
+  if (load <= 0)
+    return {};
+  const auto normal = n * load;
+  if (law.friction == 0)
+    return normal;
+  const auto tangent = proposed - normal;
+  const auto magnitude = norm(tangent);
+  const auto radius = law.friction * load;
+  if (!std::isfinite(radius) || !std::isfinite(magnitude))
+    throw std::overflow_error("Non-finite contact impulse");
+  return magnitude <= radius ? proposed : normal + tangent * (radius / magnitude);
+}
+inline double residual(const Constraint& rule, Vector delta, Transfer& record, double mobility, double tolerance) {
   if (std::holds_alternative<Inactive>(rule))
     return 0;
   if (auto* normal = std::get_if<Normal>(&rule)) {
     auto speed = dot(delta, normal->direction);
-    return dot(record.on_target.value, normal->direction) > 0 ? std::abs(speed) : std::max(0., speed);
+    auto slip = norm(delta - normal->direction * speed);
+    record.phase = speed < -tolerance ? Phase::free : (slip > tolerance ? Phase::sliding : Phase::sticking);
+    // A sliding contact may have nonzero tangential velocity at convergence.
+    // Test the projected fixed point in velocity units.
+    const auto previous = record.on_target.value * mobility;
+    return norm(contact_impulse(*normal, previous + delta) - previous);
   }
   return norm(delta);
 }
@@ -161,10 +186,8 @@ inline void project(const Constraint& rule, Boundary& a, Boundary& b, Transfer& 
   const auto relative = a.velocity - b.velocity;
   auto j = Vector{relative.x / effective, relative.y / effective, relative.z / effective};
   if (auto* normal = std::get_if<Normal>(&rule)) {
-    const auto n = normal->direction;
-    // Projection of the accumulated impulse allows a later sweep to
-    // undo an earlier correction without ever attracting the surfaces.
-    j = n * std::max(-dot(report.on_target.value, n), dot(relative, n) / effective);
+    const auto prior = report.on_target.value;
+    j = contact_impulse(*normal, prior + j) - prior;
   }
   const auto reaction = j * (-w);
   const auto da = reaction * a.inverse_mass, db = j * b.inverse_mass;
@@ -264,6 +287,8 @@ template <std::size_t N, std::size_t M> class Plan {
       if (auto* normal = std::get_if<Normal>(&constraints[i])) {
         if (!finite(normal->direction) || std::abs(norm(normal->direction) - 1) > 1.e-12)
           throw std::invalid_argument("Expected a unit normal");
+        if (!std::isfinite(normal->friction) || normal->friction < 0)
+          throw std::invalid_argument("Invalid friction coefficient");
       }
     }
     for (auto k : std::views::iota(std::size_t{}, count_)) {
@@ -282,7 +307,8 @@ template <std::size_t N, std::size_t M> class Plan {
         for (auto i : local) {
           auto [a, b, w, lag] = routes_[i];
           auto delta = (lag ? prior[a] : draft[a]).velocity - draft[b].velocity;
-          auto r = detail::residual(constraints[i], delta, result[i]);
+          auto r = detail::residual(constraints[i], delta, result[i], draft[b].inverse_mass + w * draft[a].inverse_mass,
+                                    rules_.velocity_tolerance);
           if (!std::isfinite(r))
             throw std::domain_error("Non-finite exchange residual");
           result[i].residual = r;
@@ -388,7 +414,9 @@ template <class... Ports, class... Edges> class Network<std::tuple<Ports...>, st
     for (auto [i, t] : std::views::zip(std::views::iota(std::size_t{}), candidate.transfers)) {
       const auto& route = t.route;
       const auto& a = (route.lag ? prior : accepted)[route.source];
-      t.residual = detail::residual(constraints[i], a.velocity - accepted[route.target].velocity, t);
+      t.residual =
+          detail::residual(constraints[i], a.velocity - accepted[route.target].velocity, t,
+                           accepted[route.target].inverse_mass + route.feedback * a.inverse_mass, plan_.tolerance());
       if (!(t.residual <= plan_.tolerance()))
         throw Failure(step, i, t);
     }

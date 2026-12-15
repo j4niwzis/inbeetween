@@ -29,7 +29,7 @@ Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Us
 ```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test topology_test collision_test exchange_test -j 2
+cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test topology_test collision_test exchange_test constraints_test -j 2
 ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
@@ -209,10 +209,13 @@ The [contact query guide](docs/contacts.md) describes swept surface tests, close
 
 The [solver exchange guide](docs/exchange.md) shows how to combine independent solvers in one simulation group. Run `exchange_test` to check influence, impulse balance, convergence and rollback. The examples use translating points and a prescribed track.
 
+See [pose priorities and friction](docs/constraints.md) for a two-link example, exact contact intervals and conflict reports. Run `constraints_test` to check the geometric solution and the friction response. These fixtures run separately from the editor.
+
 ## Source layout
 
 | Module | Responsibility |
 | --- | --- |
+| `inbetween.constraints` | Two-link pose priorities, timed anchors, support and typed diagnostics |
 | `inbetween.exchange` | Coupled solver groups, boundary impulses, work and convergence reports |
 | `inbetween.distance` | Triangle witnesses, plane distance and continuous contact tests |
 | `inbetween.collision` | Swept bounds, ordered contact batches and persistent support |

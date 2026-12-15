@@ -56,7 +56,7 @@ Provide a model with a value-semantic `State`, a static integer `schema` and fou
 
 State must be independent of prior mutable storage. Keep models and laws free of external side effects. An exception discards the candidate and all other drafts at that scheduler instant. Earlier publications remain valid.
 
-A custom link law receives the local step and the two predicted states, using the previous source for a lag. It returns `Together`, `Inactive` or `Normal`. The selection is frozen for the solve. For a frictionless normal directed from source to target, the accumulated scalar impulse is clamped at zero. Separating motion is allowed. Tangential motion passes through. With a [collision query](contacts.md), use the target as surface A and the source as B. The `touching` adapter accepts an initial contact. A later impact raises `SplitRequired` with the witness data and time fraction. Automatic subdivision, friction and position correction remain separate work.
+A custom link law receives the local step and the two predicted states, using the previous source for a lag. It returns `Together`, `Inactive` or `Normal`. The selection is frozen for the solve. For a frictionless normal directed from source to target, the accumulated scalar impulse is clamped at zero. Separating motion is allowed. Tangential motion passes through. With a [collision query](contacts.md), use the target as surface A and the source as B. The `touching` adapter accepts an initial contact. A later impact raises `SplitRequired` with the witness data and time fraction. For [Coulomb friction](constraints.md), pass a coefficient as the second argument to `touching`. Automatic subdivision and general position correction remain separate work.
 
 ## Scheduling and failure
 
