@@ -33,7 +33,10 @@ cme_options(skiff-framework "SKIFF_FRAMEWORK_APP ON" "SKIFF_FRAMEWORK_SITE OFF"
   "SKIFF_FRAMEWORK_SSR OFF" "SKIFF_FRAMEWORK_TESTS OFF")
 find_package(skiff-framework 0.1.0 REQUIRED)
 
+include(cmake/eigen.cmake)
 add_library(arm STATIC)
+target_sources(arm PRIVATE src/projection.cc)
+target_link_libraries(arm PRIVATE Eigen3::Eigen)
 target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/math.cc src/time.cc src/geometry.cc src/skeleton.cc src/garment.cc
   src/raster.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
@@ -45,6 +48,13 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 enable_testing()
 if(EMSCRIPTEN)
+  option(INBETWEEN_WASM_SIMD "Require WebAssembly SIMD for mesh projection" ON)
+  if(INBETWEEN_WASM_SIMD)
+    # The web preset uses -O1. Enable SLP for the four independent dot products.
+    set_property(SOURCE src/projection.cc APPEND PROPERTY COMPILE_OPTIONS -msimd128
+      "$<$<CONFIG:RelWithDebInfo>:-O2>")
+    target_link_options(inbetween PRIVATE -msimd128)
+  endif()
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   find_program(NODE_EXECUTABLE NAMES node nodejs REQUIRED)
   target_sources(inbetween PRIVATE ui/web_main.cc)

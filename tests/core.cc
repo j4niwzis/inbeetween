@@ -58,6 +58,23 @@ void clocks() {
     check(clock.advance(1, true) == 0);
   }
 }
+void projection() {
+  const Camera camera{{.6f, 0, -.8f}, {0, 1, 0}, {.8f, 0, .6f}, {7, -13, 30}, 1.75f};
+  const auto light = unit(Vec3{-.46f, .84f, .48f});
+  auto target = std::make_unique<Target>();
+  Mesh mesh;
+  mesh.vertices = {{{1, 2, 3}, {1, 0, 0}}, {camera.focus, {0, -1, 0}}, {{-6, -7, 8}, {0, 0, 1}}};
+  target->project_vertices(camera, mesh, light);
+  check(target->projected.size() == mesh.vertices.size());
+  for (const auto& [vertex, result] : std::views::zip(mesh.vertices, target->projected)) {
+    const auto delta = result.p - camera.project(vertex.position);
+    check(dot(delta, delta) < 1.e-8f);
+    check(std::abs(result.light - dot(vertex.normal, light)) < 1.e-6f);
+  }
+  mesh.clear();
+  target->project_vertices(camera, mesh, light);
+  check(target->projected.empty());
+}
 void cameras() {
   Renderer<> x, y;
   const auto& original = x.render({17, 45}, {12, 8}, {});
@@ -86,6 +103,7 @@ void cameras() {
 int main() {
   mixing();
   clocks();
+  projection();
   cameras();
   std::puts("checks passed");
 }

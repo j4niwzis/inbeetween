@@ -138,13 +138,12 @@ struct Target {
   }
 
   std::vector<Point> projected;
+  void project_vertices(const Camera& cam, const Mesh& shape, Vec3 light);
   void paint(const Camera& cam, const Mesh& shape, const Pose& rig, Display layers) {
     options = layers;
     clear();
     const auto light = unit(Vec3{-.46f, .84f, .48f});
-    projected.resize(shape.vertices.size());
-    std::ranges::transform(shape.vertices, projected.begin(),
-                           [&](const Vertex& v) { return Point{cam.project(v.position), dot(v.normal, light)}; });
+    project_vertices(cam, shape, light);
     for (auto [a, b, c, d, mat] : shape.faces) {
       tri(projected[a], projected[b], projected[c], mat, 3);
       tri(projected[d], projected[c], projected[b], mat, 3);

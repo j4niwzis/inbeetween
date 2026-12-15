@@ -13,6 +13,8 @@ Click the viewport to give it keyboard focus. Space toggles playback. The left a
 
 ## Build
 
+CME fetches the pinned Eigen 3.4.0 headers. Only the mesh projection implementation includes Eigen. It evaluates screen X, screen Y, depth and directional light together. The public scene and mesh types are independent of Eigen.
+
 Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Use Clang 23 or newer (23.1.4 or newer with libstdc++). Use matching versions of Clang, clang-scan-deps and the standard library modules. Start with a new build directory when changing toolchains.
 
 [cmake-everywhere](https://github.com/j4niwzis/cmake-everywhere) resolves the C++ dependencies. Its default AUTO policy checks eligible installed packages first. The first configure may need network access. The project keeps the bootstrap scripts in `cmake/` and dependency revisions in `cme-lock.json`. Check `cme-report.txt` in the build directory for the chosen packages.
@@ -36,6 +38,8 @@ Activate the Emscripten SDK. The build uses emcmake, Python 3 and Node.js. The t
 ```sh
 bash tools/build-web.sh
 ```
+
+The default build targets WebAssembly SIMD. For older runtimes run `bash tools/build-web.sh -DINBETWEEN_WASM_SIMD=OFF`. CMake remembers the option until you switch it back on.
 
 Open `build/Inbetween-02.html` in a browser with JavaScript and WebAssembly enabled. The file runs offline. The script builds one target at a time by default. Set `JOBS` to change parallelism.
 

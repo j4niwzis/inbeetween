@@ -5,6 +5,11 @@
     "cmake-everywhere": {
       "version": "v0.2.74"
     },
+    "eigen": {
+      "archive": "SHA256=8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72",
+      "url": "https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz",
+      "version": "3.4.0"
+    },
     "skiff": {
       "commit": "8ca3e9ec27356592186070be9db17f0de4cc96c6",
       "url": "https://github.com/j4niwzis/skiff.git",
