@@ -47,7 +47,8 @@ template <class Overlay = NoOverlay>
 using ArmPipeline = FrameGraph<
     Inputs<From<Arm::motion, Motion>, From<Arm::view, View>, From<Arm::layers, Display>, From<Arm::overlay, Overlay>>,
     Node<Arm::image, sample::draw<Overlay>>, Store<Node<Arm::camera, sample::focus>, Lifetime::retain>,
-    Store<Node<Arm::surface, sample::deform>, Lifetime::retain>, Node<Arm::pose, sample::animate>>;
+    Store<Node<Arm::surface, sample::deform>, Lifetime::retain>,
+    Store<Node<Arm::pose, sample::animate>, Lifetime::retain>>;
 
 template <class Overlay = NoOverlay> struct Renderer {
   ArmPipeline<Overlay> graph;

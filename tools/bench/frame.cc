@@ -17,6 +17,8 @@ struct Point {
 };
 constexpr std::size_t width = 512, blocks = 128;
 using Points = Blocks<Point, width>;
+// Keep the actual deformed vertices inside the output budget.
+using Tile = std::array<Point, width>;
 struct Scene {
   Points rest;
   Rig pose;
@@ -25,7 +27,7 @@ struct Scene {
 enum class Port { rest, pose, yaw, skin, left, right };
 using enum Port;
 
-void deform(std::vector<Point>& out, From<rest, Points::Block> vertices, From<pose, Rig::Block> matrices) {
+void deform(Tile& out, From<rest, Points::Block> vertices, From<pose, Rig::Block> matrices) {
   const auto& input = vertices.value.values();
   const auto n = input.size();
   Tensor<float, Vertex, Bone> weights({n});
@@ -38,18 +40,19 @@ void deform(std::vector<Point>& out, From<rest, Points::Block> vertices, From<po
   }
   const auto blend = einsum<Vertex, Row, Col>(weights, matrices.value.values().front());
   const auto positions = einsum<Vertex, Row>(blend, p);
-  out.resize(n);
+  if (n != width)
+    throw std::logic_error("The benchmark expects full blocks");
   for (auto v : std::views::iota(std::size_t{}, n))
     out[v] = {positions.values()[4 * v], positions.values()[4 * v + 1], positions.values()[4 * v + 2]};
 }
-float project(From<skin, std::vector<Point>> vertices, From<yaw, float> angle) {
+float project(From<skin, Tile> vertices, From<yaw, float> angle) {
   const auto c = std::cos(angle.value), s = std::sin(angle.value);
   float checksum = 0;
   for (auto v : vertices.value)
     checksum += v.x * c + v.z * s;
   return checksum;
 }
-float side(From<skin, std::vector<Point>> vertices) {
+float side(From<skin, Tile> vertices) {
   float checksum = 0;
   for (auto v : vertices.value)
     checksum += v.y + v.z;
@@ -82,15 +85,19 @@ void measure(Graph& graph, Publisher<Scene>& scene, const char* label, std::size
   std::ranges::sort(times);
   std::printf("%s: %.1f us (deformed blocks = %zu)\n", label, times[times.size() / 2], expected);
 }
-auto trial(std::size_t workers) {
+auto trial(std::size_t workers, OutputBudget budget = {}) {
   Matrices matrices;
   for (auto i : std::views::iota(std::size_t{}, matrices.values().size()))
     matrices.data()[i] = std::sin(float(i));
   Publisher<Scene> scene({Points(std::vector<Point>(blocks * width, {1, 2, 3})), Rig({matrices}), 0});
   // Two cheap projections of a single dirty block cost less than waking the team.
-  Graph graph(workers, 4);
+  Graph graph(budget, workers, 4);
   evaluate(graph, scene.acquire());
-  std::printf("workers = %zu\n", workers);
+  auto memory = graph.memory();
+  if (memory.bytes() > budget.bytes)
+    throw std::logic_error("Output budget exceeded");
+  std::printf("workers = %zu, resident = %zu B, scratch = %zu B, batch = %zu\n", workers, memory.resident_bytes,
+              memory.scratch_bytes, memory.batch);
   measure(graph, scene, "full", blocks, [](auto& source) {
     return source.modify([](Scene& draft) {
       draft.pose.modify(0, 1, [](auto, Matrices m) {
@@ -107,7 +114,7 @@ auto trial(std::size_t workers) {
       });
     });
   });
-  measure(graph, scene, "camera", 0,
+  measure(graph, scene, "camera", graph.retained<skin>() ? 0 : blocks,
           [](auto& source) { return source.modify([](Scene& draft) { draft.yaw += .01f; }); });
   measure(graph, scene, "unchanged", 0, [](auto& source) { return source.acquire(); });
   std::array<std::array<float, 2>, blocks> result;
@@ -118,6 +125,6 @@ auto trial(std::size_t workers) {
 } // namespace
 int main() {
   const auto one = trial(1);
-  if (one != trial(4))
+  if (one != trial(4) || one != trial(4, OutputBudget{64 * 1024}) || one != trial(4, OutputBudget{256 * 1024}))
     throw std::logic_error("Serial and parallel results differ");
 }

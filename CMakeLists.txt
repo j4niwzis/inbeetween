@@ -39,7 +39,7 @@ target_sources(arm PRIVATE src/projection.cc src/contraction.cc)
 target_link_libraries(arm PRIVATE Eigen3::Eigen)
 target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/math.cc src/time.cc src/geometry.cc src/skeleton.cc src/garment.cc
-  src/snapshot.cc src/lifetime.cc src/workers.cc src/frame.cc
+  src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
   src/raster.cc src/tensor.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
 add_executable(inbetween)
 target_link_libraries(inbetween PRIVATE arm)
@@ -87,6 +87,10 @@ else()
   target_sources(inbetween PRIVATE ui/desktop_main.cc)
   target_sources(inbetween PRIVATE FILE_SET CXX_MODULES FILES ui/scene.cc tests/scene.cc ui/desktop.cc)
   target_link_libraries(inbetween PRIVATE skiff::app_window)
+  add_executable(arena_test tests/arena.cc)
+  target_link_libraries(arena_test PRIVATE arm)
+  add_test(NAME arena COMMAND arena_test)
+  set_tests_properties(arena PROPERTIES TIMEOUT 30)
   add_executable(frame_bench EXCLUDE_FROM_ALL tools/bench/frame.cc)
   target_link_libraries(frame_bench PRIVATE arm)
   add_executable(core_test tests/core.cc)

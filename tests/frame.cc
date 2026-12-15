@@ -135,6 +135,98 @@ void retry(int width) {
   evaluate(graph, scene.modify([](Scene& s) { s.points.modify(4, 1, [](auto, int) { return 1; }); }));
   check(graph.get<d>() == 10 && graph.get<d>(1) == 10 && graph.get<d>(2) == 2);
 }
+using Hinted = FrameGraph<Sources, Node<left, step<shared>>, Node<right, result>,
+                          Store<Node<shared, load>, Lifetime::prefer_cache>>;
+using Pinned =
+    FrameGraph<Sources, Node<left, step<shared>>, Node<right, result>, Store<Node<shared, load>, Lifetime::retain>>;
+static_assert(Branches::plan_memory(3).bytes() == 9 * sizeof(int));
+static_assert(Branches::plan_memory(3, OutputBudget{8 * sizeof(int)}).batch == 2);
+static_assert(Hinted::plan_memory(3, OutputBudget{8 * sizeof(int)}).mode == CacheMode::required);
+static_assert(Chain::plan_memory(0, OutputBudget{0}).bytes() == 0);
+
+void budgeting(int workers) {
+  constexpr OutputBudget limit{8 * sizeof(int)};
+  Publisher<Scene> scene({Data({1, 2, 3, 4, 5, 6, 7, 8, 9}), 2});
+  Branches cached(workers), compact(limit, workers);
+  Hinted hints(limit, workers);
+  Pinned pinned(limit, workers);
+  auto first = scene.acquire();
+  evaluate(cached, first);
+  evaluate(compact, first);
+  evaluate(hints, first);
+  check(cached.retained<shared>() && !compact.retained<shared>() && !hints.retained<shared>());
+  check(compact.memory().bytes() == limit.bytes && compact.memory().batch == 2);
+  rejects<std::logic_error>([&] { compact.get<shared>(); });
+  auto next = scene.modify([](Scene& draft) { draft.camera = 10; });
+  evaluate(cached, next);
+  evaluate(compact, next);
+  for (auto i : std::views::iota(0, 3)) {
+    check(cached.get<left>(i) == compact.get<left>(i));
+    check(cached.get<right>(i) == compact.get<right>(i));
+    check(cached.revision<shared>(i) == 1 && compact.revision<shared>(i) == 2);
+    check(compact.revision<left>(i) == 1 && compact.revision<right>(i) == 2);
+  }
+  evaluate(compact, next);
+  check(compact.revision<shared>() == 2);
+  auto small = scene.modify([](Scene& draft) { draft.points = Data({3, 5}); });
+  evaluate(pinned, small);
+  check(pinned.get<shared>() == 8);
+  rejects<std::length_error>([&] { evaluate(pinned, first); });
+  check(pinned.get<shared>() == 8);
+  evaluate(compact, small);
+  check(compact.retained<shared>() && compact.get<shared>() == 8);
+  auto empty = scene.modify([](Scene& draft) { draft.points = Data{}; });
+  evaluate(compact, empty);
+  check(compact.memory().bytes() == 0);
+  rejects<std::length_error>([] { Branches::plan_memory(std::numeric_limits<std::size_t>::max()); });
+  rejects<std::length_error>([] { Branches::plan_memory(3, OutputBudget{7 * sizeof(int) - 1}); });
+}
+
+struct alignas(64) First {
+  static inline int alive{};
+  int value{};
+  First() { ++alive; }
+  ~First() { --alive; }
+};
+struct alignas(32) Last {
+  static inline int alive{};
+  int value{};
+  Last() { ++alive; }
+  ~Last() { --alive; }
+};
+void start(First& out, From<camera, int> input) {
+  check(Last::alive == 0);
+  out.value = input.value;
+}
+int middle(From<a, First> value) {
+  return value.value.value + 1;
+}
+void finish(Last& out, From<b, int> value) {
+  check(First::alive == 0);
+  if (value.value < 0)
+    throw std::domain_error("Retry");
+  out.value = value.value + 1;
+}
+int read_last(From<c, Last> value) {
+  return value.value.value + 1;
+}
+void reuse() {
+  using Mixed =
+      FrameGraph<Inputs<From<camera, int>>, Node<a, start>, Node<b, middle>, Node<c, finish>, Node<d, read_last>>;
+  static_assert(Mixed::layout.offset[0] == Mixed::layout.offset[2]);
+  static_assert(Mixed::layout.mixed[0] && Mixed::layout.offset[0] % 64 == 0);
+  static_assert(Mixed::layout.storage[0] != Mixed::layout.storage[1]);
+  static_assert(Mixed::layout.permanent == sizeof(int));
+  static_assert(Mixed::plan_memory(16).resident_bytes == 64);
+  Mixed graph;
+  graph.evaluate({2});
+  check(graph.get<d>() == 5 && !First::alive && !Last::alive);
+  rejects<std::domain_error>([&] { graph.evaluate({-2}); });
+  check(!First::alive && !Last::alive);
+  graph.evaluate({3});
+  check(graph.get<d>() == 6 && !First::alive && !Last::alive);
+}
+
 #ifndef IB_SINGLE_THREAD
 std::binary_semaphore entered{0}, resume{0};
 int pause_read(From<data, Data::Block> points, From<camera, int> view) {
@@ -186,9 +278,12 @@ int main() {
   parallel();
   concurrent();
   incremental(3);
+  budgeting(3);
   retry(3);
 #endif
   snapshots();
+  budgeting(1);
+  reuse();
   incremental(1);
   retry(1);
   std::puts("Snapshots, storage reuse and incremental evaluation OK");
