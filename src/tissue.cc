@@ -61,6 +61,7 @@ struct Volume {
   double change() const { return current / rest - 1; }
 };
 struct Report {
+  Vector tendon_on_tibia{}; // Newtons in the distal femur frame.
   Volume muscle, fat;
   double force_rms{}, last_correction{}, slip{}, penetration{}, attachment_error{}, fiber_stretch{}, route_length{},
       tension{}, compression{}, boundary_error{};
@@ -281,6 +282,12 @@ class Patch {
     report.fiber_stretch /= report.muscle.rest;
     report.route_length = path(p, d);
     report.tension = std::max(0., report.route_length - slack_) * tendon_stiffness;
+    if (report.tension > 0) {
+      auto towards = guide - d.calf.apply(anchor);
+      if (norm(towards) < 1.e-10)
+        throw std::domain_error("Collapsed tendon segment");
+      report.tendon_on_tibia = towards * (report.tension / norm(towards));
+    }
     unsigned free = 0;
     for (std::size_t i = 0; i < p.size(); i++) {
       if (fixed(i))
@@ -442,6 +449,7 @@ class Patch {
     });
     shell_.tetrahedra([&](auto t) { outer_.push_back(t); });
   }
+  static Vector tibial_anchor() { return anchor; }
   const Model& model() const { return model_; }
   State initial() const { return {model_, rest_, skin_rest_, Points(shell_.id(1, 0, 0))}; }
   void validate(const State& state) const {

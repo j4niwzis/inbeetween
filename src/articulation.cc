@@ -43,6 +43,9 @@ inline Rigid turn(Vector axis, Angle angle) {
 struct Knot {
   double q, value, slope;
 };
+struct Derivatives {
+  double first, second;
+};
 class Curve {
   std::variant<std::vector<double>, std::vector<Knot>> data_;
 
@@ -83,6 +86,32 @@ class Curve {
     double h = b->q - a->q, u = (q - a->q) / h, v = 1 - u;
     return v * v * ((1 + 2 * u) * a->value + h * u * a->slope) + u * u * ((1 + 2 * v) * b->value - h * v * b->slope);
   }
+  // At an interior knot use the incoming segment. Endpoints use the adjacent segment.
+  Derivatives derivatives(Angle angle) const {
+    double q = angle.value;
+    if (!std::isfinite(q))
+      throw std::invalid_argument("Invalid coordinate");
+    if (auto p = std::get_if<0>(&data_)) {
+      double value = 0, first = 0, second = 0;
+      for (double c : *p) {
+        second = second * q + 2 * first;
+        first = first * q + value;
+        value = value * q + c;
+      }
+      return {first, second};
+    }
+    const auto& samples = std::get<1>(data_);
+    if (q < samples.front().q || q > samples.back().q)
+      throw std::out_of_range("Joint curve domain");
+    auto b = std::ranges::lower_bound(samples, q, {}, &Knot::q);
+    if (b == samples.begin())
+      ++b;
+    auto a = b - 1;
+    double h = b->q - a->q, u = (q - a->q) / h;
+    double secant = (b->value - a->value) / h;
+    double quadratic = 3 * secant - 2 * a->slope - b->slope, cubic = a->slope + b->slope - 2 * secant;
+    return {a->slope + u * (2 * quadratic + 3 * cubic * u), (2 * quadratic + 6 * cubic * u) / h};
+  }
 };
 struct Range {
   Angle low, high;
@@ -114,6 +143,9 @@ using Pose = std::vector<Angle>;
 struct Landmark {
   Body body;
   Vector local;
+};
+struct PathSample {
+  Vector position, first, second;
 };
 struct Frames {
   std::vector<Rigid> world;
@@ -199,6 +231,51 @@ class Hierarchy {
         throw std::invalid_argument("Invalid angle");
       q[i].value = std::clamp(q[i].value, r.low.value, r.high.value);
     }
+  }
+  Range limits(Control c, const Pose& q) const {
+    validate(q);
+    if (c.index >= controls_.size())
+      throw std::out_of_range("Unknown control");
+    return bounds(c.index, q);
+  }
+  // Differentiate the local point up its parent chain. Other controls and the root stay fixed.
+  PathSample sample(Landmark point, Control active, const Pose& q) const {
+    limits(active, q);
+    if (!geo::finite(point.local))
+      throw std::invalid_argument("Invalid landmark");
+    PathSample p{point.local, {}, {}};
+    auto transform = [&](const Rigid& frame) {
+      p = {frame.apply(p.position), frame.rotate(p.first), frame.rotate(p.second)};
+    };
+    for (auto body = point.body; body != root;) {
+      const auto& [parent, joint] = links_.at(body.index - 1);
+      transform(joint.child.inverse());
+      for (const auto& a : joint.rotations | std::views::reverse) {
+        auto angle = q[a.control.index];
+        transform(turn(a.direction, {a.law(angle)}));
+        if (a.control != active)
+          continue;
+        auto [speed, accel] = a.law.derivatives(angle);
+        auto tangent = geo::cross(a.direction, p.position);
+        p.second = p.second + geo::cross(a.direction, p.first) * (2 * speed) + tangent * accel +
+                   geo::cross(a.direction, tangent) * (speed * speed);
+        p.first = p.first + tangent * speed;
+      }
+      for (const auto& a : joint.translations) {
+        auto angle = q[a.control.index];
+        p.position = p.position + a.direction * a.law(angle);
+        if (a.control != active)
+          continue;
+        auto [speed, accel] = a.law.derivatives(angle);
+        p.first = p.first + a.direction * speed;
+        p.second = p.second + a.direction * accel;
+      }
+      transform(joint.parent);
+      body = parent;
+    }
+    if (!geo::finite(p.position) || !geo::finite(p.first) || !geo::finite(p.second))
+      throw std::domain_error("Non-finite path derivative");
+    return p;
   }
   Frames forward(const Pose& q, Rigid base = {}) const {
     validate(q);
