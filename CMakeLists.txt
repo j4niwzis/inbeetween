@@ -39,7 +39,7 @@ target_sources(arm PRIVATE src/projection.cc src/contraction.cc)
 target_link_libraries(arm PRIVATE Eigen3::Eigen)
 target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/math.cc src/timeline.cc src/simulation.cc src/checkpoint.cc src/history.cc src/time.cc
-  src/topology.cc src/binding.cc src/ring_surface.cc
+  src/topology.cc src/binding.cc src/ring_surface.cc src/distance.cc src/collision.cc
   src/geometry.cc src/skeleton.cc src/garment.cc src/bake.cc src/archive.cc
   src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
   src/raster.cc src/tensor.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
@@ -50,6 +50,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_options(inbetween PRIVATE -fconstexpr-steps=100000000)
 endif()
 enable_testing()
+add_executable(collision_test tests/collision.cc)
+target_link_libraries(collision_test PRIVATE arm)
+add_test(NAME collision COMMAND collision_test)
 add_executable(topology_test tests/topology.cc)
 target_link_libraries(topology_test PRIVATE arm)
 add_test(NAME topology COMMAND topology_test)
@@ -78,7 +81,7 @@ add_test(NAME tensor COMMAND tensor_test)
 if(EMSCRIPTEN)
   target_compile_definitions(arm PUBLIC IB_SINGLE_THREAD=1)
   # The sleeve fixture uses the same stack-resident ring grids as the editor.
-  foreach(fixture IN ITEMS bake_test topology_test)
+  foreach(fixture IN ITEMS bake_test topology_test collision_test)
     target_link_options(${fixture} PRIVATE -sSTACK_SIZE=4194304 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432)
   endforeach()
   option(INBETWEEN_WASM_SIMD "Enable WebAssembly SIMD for projection and tensor products" ON)
