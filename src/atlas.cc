@@ -86,9 +86,12 @@ struct Lengths {
 };
 struct Leg {
   Segment femur, tibia;
-  Leg resized(Lengths lengths) const {
+  void validate() const {
     if (femur.part().bone != Bone::femur || tibia.part().bone != Bone::tibia || femur.part().side != tibia.part().side)
       throw std::invalid_argument("Inconsistent leg");
+  }
+  Leg resized(Lengths lengths) const {
+    validate();
     return {femur.resized(lengths.femur), tibia.resized(lengths.tibia)};
   }
 };
