@@ -29,7 +29,7 @@ Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Us
 ```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test frame_test tensor_test arena_test -j 2
+cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test frame_test tensor_test arena_test -j 2
 ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
@@ -168,7 +168,18 @@ void run() {
 
 All groups start with their specified value at zero. Each request runs all events up to and including the target. The returned state carries the last event time. `Previous` is the group's own prior value. `Held` supplies the latest upstream value and its actual timestamp. On a shared boundary the existing compile-time graph orders producers before consumers. An unresolved cycle fails compilation. An exact driver or an interpolated recording can be sampled inside the update function.
 
-Updates are serialized. Readers may keep an immutable snapshot across updates. All groups due at one instant publish together or none do. Earlier successful instants stay published on failure. Keep callbacks free of external side effects and use value semantics or immutable shared blocks for large states. Each instant currently copies the state tuple into a draft. The scheduler advances forward only. Checkpoint restore and reverse simulation lookup belong to [#28](https://github.com/j4niwzis/inbeetween/issues/28). The [moving anchor test](tests/simulation.cc) runs independently from the editor sample.
+Updates are serialized. Readers may keep an immutable snapshot across updates. All groups due at one instant publish together or none do. Earlier successful instants stay published on failure. Keep callbacks free of external side effects and use value semantics or immutable shared blocks for large states. Each instant currently copies the state tuple into a draft. The scheduler advances forward only. Use a history for reverse reads. The [moving anchor test](tests/simulation.cc) runs independently from the editor sample.
+
+### Branching and replay
+
+`make_history<Codec>(budget, groups...)` wraps a fixed-step simulation. Pass a `HistoryBudget` with RAM bytes, disk bytes, the number of committed instants between checkpoints and a new scratch directory when disk storage is enabled. The directory's parent must exist. Use zero disk bytes for memory-only operation. A zero period is invalid.
+
+- `seek(t)` returns a pinned snapshot, the source of the restored state, its time and the number of replayed instants. Reverse reads restore the latest compatible checkpoint at or before the target, then advance forward. A miss starts from the initial state.
+- A `Driver` takes immutable controls and declares how far ahead it samples them in scene seconds. A fork replaces one driver's controls. For a value edit on a piecewise linear track, pass `InputChange::key(times, i)` to include the segment preceding the key. For a moved key or a wider filter, pass the earliest affected sample across both versions. The driver horizon is subtracted automatically. Invalidating too late will reuse stale results.
+- Hold the old history to undo. A camera-only edit can reuse the same history unless the camera drives the solver. All groups inside one history share an invalidation boundary. Give independent systems separate histories when they need separate retention.
+- The codec declares an integer `schema`, writes every group value in declaration order and reads the same typed tuple. Include velocities, solver multipliers, event cursors and random stream positions. Signal an incompatible record with `std::invalid_argument`. The library also stores group rates, step counters, branch, simulation time and publication revision. See the [complete two-rate example and eviction tests](tests/history.cc).
+
+Checkpoints use FIFO retention across the family of branches. RAM and disk limits count serialized payload bytes. They exclude the index, allocation overhead, temporary buffers and pinned solver states. Read `usage()` for live payload totals, rejected entries and failed writes. Disk reads verify size and checksum against the live index. Damaged records are discarded. The cache owns its scratch files for one session and releases them with the last history. It cannot reopen them after process exit. In a default WebAssembly build this filesystem is virtual.
 
 ## Source layout
 
@@ -179,6 +190,7 @@ Updates are serialized. Readers may keep an immutable snapshot across updates. A
 | `inbetween.snapshot` | Versioned inputs, transactional edits and shared blocks |
 | `inbetween.frame`, `inbetween.lifetime`, `inbetween.arena`, `inbetween.workers` | Incremental scheduling, aligned output storage, cache selection and worker dispatch |
 | `inbetween.graph` | Typed input ports, dependency checks and cached evaluation |
+| `inbetween.history`, `inbetween.checkpoint` | Branches, bounded checkpoint storage and replay |
 | `inbetween.simulation` | Independent fixed steps and atomic publication of simultaneous updates |
 | `inbetween.timeline` | Exact sample times, rate conversion, local maps and recorded tracks |
 | `inbetween.math`, `inbetween.time` | Vector operations, sample phase and the presentation clock |

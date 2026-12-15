@@ -33,7 +33,8 @@ template <auto Id, auto& Advance, class T, class... In> struct Group<Id, Advance
   Rate rate;
   T initial;
 
-  static T run(Step step, const T& prior, const auto& read) {
+  std::monostate binding() const { return {}; }
+  static T run(std::monostate, Step step, const T& prior, const auto& read) {
     return Advance(step, Previous<Id, T>{prior}, read.template operator()<In>()...);
   }
 };
@@ -45,9 +46,31 @@ struct Group<Id, Advance, T(Step, Previous<Id, T>, In...) noexcept>
   Group(Rate rate, T initial) : Base{rate, std::move(initial)} {}
 };
 
-template <class... Groups> class Simulation {
+// A driver reads immutable scene inputs. The declared horizon is the
+// furthest future sample that can affect this step, in scene seconds.
+template <auto Id, auto& Advance, class Signature = std::remove_reference_t<decltype(Advance)>> struct Driver;
+template <auto Id, auto& Advance, class T, class Control>
+struct Driver<Id, Advance, T(Step, Previous<Id, T>, const Control&)> {
+  using Output = From<Id, T>;
+  using Dependencies = Inputs<>;
+  Rate rate;
+  T initial;
+  Control control;
+  Rational look_ahead{};
+  Control binding() const {
+    if (look_ahead < Rational{})
+      throw std::invalid_argument("Negative driver look-ahead");
+    return control;
+  }
+  static T run(const Control& input, Step step, const T& prior, const auto&) {
+    return Advance(step, Previous<Id, T>{prior}, input);
+  }
+};
+
+template <class... Groups>
+  requires(sizeof...(Groups) > 0)
+class Simulation {
   static constexpr auto count = sizeof...(Groups);
-  static_assert(count > 0);
   using Plan = graph::Plan<Inputs<>, Groups...>;
   static_assert(Plan::layout.status == graph::Error::none,
                 "Invalid same-step dependencies. Inspect Plan::layout.status.");
@@ -72,6 +95,7 @@ template <class... Groups> class Simulation {
 
  private:
   const std::array<Rate, count> rates_;
+  const std::tuple<decltype(std::declval<Groups>().binding())...> bindings_;
   Publisher<State> state_;
   std::mutex writer_;
 
@@ -92,15 +116,35 @@ template <class... Groups> class Simulation {
       return Edge{std::get<slot>(draft.values), draft.clocks[slot].time};
     };
     auto& value = std::get<I>(draft.values);
-    value = Op::run({instant, step, Rational(1) / rates_[I].hz()}, std::as_const(value), read);
+    value = Op::run(std::get<I>(bindings_), {instant, step, Rational(1) / rates_[I].hz()}, std::as_const(value), read);
     clock = {step, instant};
   }
 
  public:
-  explicit Simulation(Groups... groups) : rates_{groups.rate...}, state_(State{{std::move(groups.initial)...}}) {}
+  explicit Simulation(Groups... groups)
+      : rates_{groups.rate...}, bindings_{groups.binding()...}, state_(State{{std::move(groups.initial)...}}) {}
+
+  struct Resume {
+    State state;
+    std::uint64_t revision;
+  };
+  Simulation(Resume saved, const Groups&... groups)
+      : rates_{groups.rate...}, bindings_{groups.binding()...}, state_(std::move(saved.state), saved.revision) {
+    auto pin = acquire();
+    const auto& s = pin.get();
+    bool boundary = false;
+    for (auto i : std::views::iota(std::size_t{}, count)) {
+      const auto step = step_at_or_before(s.time, rates_[i]);
+      if (step.value < 0 || step.value != s.clocks[i].step.value || step_time(step, rates_[i]) != s.clocks[i].time)
+        throw std::invalid_argument("Inconsistent checkpoint clock");
+      boundary |= s.clocks[i].time == s.time;
+    }
+    if (!boundary)
+      throw std::invalid_argument("Checkpoint falls between events");
+  }
 
   auto acquire() const { return state_.acquire(); }
-  auto advance_to(SceneTime target) {
+  auto advance_to(SceneTime target, auto&& committed) {
     std::lock_guard lock(writer_);
     auto current = acquire();
     if (target < current.get().time)
@@ -121,8 +165,12 @@ template <class... Groups> class Simulation {
         }(std::index_sequence_for<Groups...>{});
         draft.time = instant;
       });
+      committed(std::as_const(current));
     }
     return current;
+  }
+  auto advance_to(SceneTime target) {
+    return advance_to(target, [](const auto&) {});
   }
 };
 } // namespace ib

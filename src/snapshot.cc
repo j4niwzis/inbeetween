@@ -31,7 +31,8 @@ template <class State> class Publisher {
   std::shared_ptr<const Version> current_;
 
  public:
-  explicit Publisher(State value) : current_(std::make_shared<const Version>(0, std::move(value))) {}
+  explicit Publisher(State value, std::uint64_t revision = 0)
+      : current_(std::make_shared<const Version>(revision, std::move(value))) {}
   Handle acquire() const {
     std::lock_guard lock(publication_);
     return Handle(current_);
