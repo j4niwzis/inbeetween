@@ -105,9 +105,13 @@ constexpr bool row_product(const auto& left, const auto& right, std::size_t rank
   return true;
 }
 
+void apply_four(float* out, const float* weights, const float* matrices, const float* vectors, std::size_t rows,
+                std::size_t inner);
+
 template <class Output, class... Inputs> struct Contraction;
 template <class... Out, class... Inputs> struct Contraction<Axes<Out...>, Inputs...> {
   using Output = Axes<Out...>;
+  template <std::size_t I> using InputAxes = Inputs...[I];
   using All = decltype((Axes<>{} + ... + Inputs{}).unique());
   using Loops = decltype((Output{} + All{}).unique());
   static constexpr auto count = sizeof...(Inputs);
@@ -136,13 +140,13 @@ template <class... Out, class... Inputs> struct Contraction<Axes<Out...>, Inputs
   bool empty = false;
   std::array<Sizes<count>, rank> strides{};
 
-  template <std::size_t I> void bind(const auto& input, std::array<bool, rank>& bound) {
+  template <std::size_t I> auto bind_sizes(const auto& shape, std::array<bool, rank>& bound) {
     using Input = Inputs...[I];
     constexpr auto axes = mapping(Input{});
     std::size_t stride = 1;
     for (auto offset : std::views::iota(std::size_t{}, axes.size())) {
       const auto i = axes.size() - 1 - offset;
-      auto axis = axes[i], size = input.sizes()[i];
+      auto axis = axes[i], size = shape[i];
       if (bound[axis] && sizes[axis] != size)
         throw std::invalid_argument("Different extents for the same tensor axis");
       bound[axis] = true;
@@ -152,7 +156,10 @@ template <class... Out, class... Inputs> struct Contraction<Axes<Out...>, Inputs
       stride = checked_product(stride, size);
     }
     empty |= stride == 0;
-    if (stride != input.values().size())
+    return stride;
+  }
+  template <std::size_t I> void bind(const auto& input, std::array<bool, rank>& bound) {
+    if (bind_sizes<I>(input.sizes(), bound) != input.values().size())
       throw std::invalid_argument("Tensor storage does not match its shape");
   }
 
@@ -174,18 +181,26 @@ template <class... Out, class... Inputs> struct Contraction<Axes<Out...>, Inputs
       ++result;
   }
 
-  template <class T, class... Args> auto run(const Args&... args) {
+  template <class... Args> void prepare(const Args&... args) {
     std::array<bool, rank> bound{};
     [&]<std::size_t... I>(std::index_sequence<I...>) {
       (bind<I>(args, bound), ...);
     }(std::index_sequence_for<Args...>{});
+  }
+
+  template <class T> auto make_output() const {
     using Result = Tensor<T, Out...>;
     typename Result::Shape shape{};
     std::size_t next = 0;
     for (auto i : std::views::iota(std::size_t{}, Output::rank))
       if (Result::extents[i] == std::dynamic_extent)
         shape[next++] = sizes[i];
-    Result output(shape);
+    return Result(shape);
+  }
+
+  template <class T, class... Args> auto run(const Args&... args) {
+    prepare(args...);
+    auto output = make_output<T>();
     if (empty)
       return output;
     if constexpr (std::same_as<T, float> && matrix_product()) {
@@ -205,5 +220,120 @@ template <class... Out, class First, class... Rest>
 auto einsum(const First& first, const Rest&... rest) {
   using Plan = detail::Contraction<detail::Axes<Out...>, typename First::Dimensions, typename Rest::Dimensions...>;
   return Plan{}.template run<typename First::Scalar>(first, rest...);
+}
+
+// Expose the decision on each node so callers can inspect the compiled tree.
+enum class Kernel { strided, product, stream, apply_four };
+
+namespace detail {
+template <class A> using Operand = std::remove_cvref_t<A>;
+template <class A>
+concept Deferred = requires { typename Operand<A>::OperationType; };
+// Own the expression tree, including named nodes built in helper functions.
+// Only the original lvalue tensors have to outlive evaluation.
+template <class A>
+using Capture = std::conditional_t<std::is_lvalue_reference_v<A> && !Deferred<A>, const Operand<A>&, Operand<A>>;
+
+template <class Output, class... A> using Operation = Contraction<Output, typename Operand<A>::Dimensions...>;
+
+template <class T, class Plan, class First> consteval Kernel select_kernel() {
+  if constexpr (Plan::count == 2 && Deferred<First>) {
+    using Producer = typename First::OperationType;
+    // Each producer value is consumed once in row-major order. Additional
+    // broadcast axes or a permutation would revisit or reorder the producer.
+    if constexpr (std::same_as<typename Plan::Loops, typename Producer::Output>) {
+      if constexpr (std::same_as<T, float> && Producer::matrix_product() && Plan::rank == 3 &&
+                    Plan::Output::rank == 2) {
+        constexpr auto side = Plan::mapping(typename Plan::template InputAxes<1>{});
+        constexpr auto shape = []<class... A>(Axes<A...>) {
+          return Sizes<sizeof...(A)>{A::extent...};
+        }(typename Plan::Loops{});
+        if constexpr (side.size() == 2 && side[0] == 0 && side[1] == 2 && shape[1] == 4 && shape[2] == 4)
+          return Kernel::apply_four;
+      }
+      return Kernel::stream;
+    }
+  }
+  return std::same_as<T, float> && Plan::matrix_product() ? Kernel::product : Kernel::strided;
+}
+
+// The producer reduces its inner axes before the consumer multiplies by
+// the side operand. Flattening both into an einsum would change that order.
+template <Kernel Selected, class Producer, class Consumer, class Side, class... Args>
+auto fused(const Side& side, const Args&... args) {
+  using T = typename Side::Scalar;
+  Producer producer;
+  producer.prepare(args...);
+  Consumer consumer;
+  std::array<bool, Consumer::rank> bound{};
+  consumer.template bind_sizes<0>(producer.sizes, bound);
+  consumer.template bind<1>(side, bound);
+  auto output = consumer.template make_output<T>();
+  if (consumer.empty)
+    return output;
+  if constexpr (Selected == Kernel::apply_four) {
+    apply_four(output.data(), args.data()..., side.data(), producer.sizes[0], producer.sizes.back());
+  } else {
+    auto result = output.data();
+    const std::array data{args.data()...};
+    auto loop = [&]<std::size_t Level>(this auto&& self, Sizes<Producer::count> offsets, std::size_t index) -> void {
+      if constexpr (Level == Consumer::rank) {
+        T value{};
+        auto cursor = &value;
+        producer.template visit<Level>(data, offsets, cursor);
+        *result += value * side.data()[index];
+      } else {
+        for ([[maybe_unused]] auto i : std::views::iota(std::size_t{}, consumer.sizes[Level])) {
+          self.template operator()<Level + 1>(offsets, index);
+          for (auto k : std::views::iota(std::size_t{}, Producer::count))
+            offsets[k] += producer.strides[Level][k];
+          index += consumer.strides[Level][1];
+        }
+      }
+      if constexpr (Level == Consumer::Output::rank)
+        ++result;
+    };
+    loop.template operator()<0>({}, 0);
+  }
+  return output;
+}
+
+template <class A> decltype(auto) resolve(const A& operand) {
+  if constexpr (Deferred<A>)
+    return operand.evaluate();
+  else
+    return (operand);
+}
+
+template <class Output, class First, class... Rest> struct Expression {
+  using Scalar = typename Operand<First>::Scalar;
+  using Dimensions = Output;
+  using OperationType = Operation<Output, First, Rest...>;
+  static constexpr auto kernel = select_kernel<Scalar, OperationType, Operand<First>>();
+  std::tuple<First, Rest...> operands;
+
+  auto evaluate() const {
+    if constexpr (kernel == Kernel::stream || kernel == Kernel::apply_four) {
+      using Producer = typename Operand<First>::OperationType;
+      return std::apply(
+          [&](const auto&... args) {
+            return fused<kernel, Producer, OperationType>(resolve(std::get<1>(operands)), resolve(args)...);
+          },
+          std::get<0>(operands).operands);
+    } else {
+      return std::apply([](const auto&... args) { return OperationType{}.template run<Scalar>(resolve(args)...); },
+                        operands);
+    }
+  }
+};
+} // namespace detail
+
+// Borrow named tensors, own temporaries. Evaluation reads the current values.
+template <class... Out, class First, class... Rest>
+  requires((std::same_as<typename detail::Operand<First>::Scalar, typename detail::Operand<Rest>::Scalar> && ...) &&
+           detail::Operation<detail::Axes<Out...>, First, Rest...>::valid)
+auto contract(First&& first, Rest&&... rest) {
+  using Expr = detail::Expression<detail::Axes<Out...>, detail::Capture<First>, detail::Capture<Rest>...>;
+  return Expr{{std::forward<First>(first), std::forward<Rest>(rest)...}};
 }
 } // namespace ib::tensor

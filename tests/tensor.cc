@@ -26,6 +26,12 @@ template <class... A>
 concept Output = requires(const Positions& p) { einsum<A...>(p); };
 static_assert(!Output<Vertex, Vertex> && !Output<XYZ>);
 template <class... A>
+concept LazyOutput = requires(const Positions& p) { contract<A...>(p); };
+static_assert(!LazyOutput<Vertex, Vertex> && !LazyOutput<XYZ>);
+template <class T>
+concept Compatible = requires(const Positions& p, const T& t) { contract<Vertex, Col>(p, t); };
+static_assert(!Compatible<Tensor<double, Col>>);
+template <class... A>
 concept Valid = requires { typename Tensor<float, A...>; };
 static_assert(!Valid<Col, Col>);
 
@@ -63,8 +69,8 @@ enum class Port { weights, matrices, rest, posed };
 using enum Port;
 using ib::From;
 Skinned skin(From<weights, Weights> w, From<matrices, Transforms> m, From<rest, Positions> p) {
-  const auto blended = einsum<Vertex, Row, Col>(w.value, m.value);
-  return einsum<Vertex, Row>(blended, p.value);
+  const auto blended = contract<Vertex, Row, Col>(w.value, m.value);
+  return contract<Vertex, Row>(blended, p.value).evaluate();
 }
 
 void skinning() {
@@ -124,13 +130,76 @@ void dense_skinning() {
     check(std::ranges::equal(expected.values(), result.values(),
                              [](float a, float b) { return std::abs(a - b) < 1.e-5f; }));
   };
+  compare(einsum<Vertex, Row>(einsum<Vertex, Row, Col>(w, m), p));
   compare(skin({w}, {m}, {p}));
   compare(einsum<Vertex, Row>(w, m, p));
+}
+void streaming() {
+  using Grid = Tensor<double, Vertex, Bone>;
+  using Scale = Tensor<double, Bone>;
+  Grid a({2, 3}, {1, 2, 3, 4, 5, 6});
+  const Scale b({3}, {2, 3, 4});
+  const auto product = contract<Vertex, Bone>(a, b);
+  const auto rows = [&] {
+    const auto local = contract<Vertex, Bone>(a, b);
+    return contract<Vertex>(local, b);
+  }();
+  static_assert(decltype(rows)::kernel == Kernel::stream);
+  check(rows.evaluate() == einsum<Vertex>(einsum<Vertex, Bone>(a, b), b));
+  a.data()[0] = 8;
+  check(rows.evaluate() == Tensor<double, Vertex>({2}, {98, 157}));
+  // A transpose cannot stream through this schedule.
+  const auto transposed = contract<Bone, Vertex>(product, b);
+  static_assert(decltype(transposed)::kernel == Kernel::strided);
+  check(transposed.evaluate() == einsum<Bone, Vertex>(product.evaluate(), b));
+  const auto chain = contract<Vertex>(contract<Vertex, Bone>(product, b), Scale({3}, {1, 1, 1}));
+  check(chain.evaluate() == rows.evaluate());
+  const auto scalar = contract<>(contract<>(Tensor<double>({}, {4})), Tensor<double>({}, {3}));
+  check(scalar.evaluate().values().front() == 12);
+  check(contract<>(contract<Vertex, Bone>(a), a).evaluate() == einsum<>(a, a));
+  check(contract<Vertex>(contract<Vertex, Bone>(Grid({3, 0})), Scale({0})).evaluate() == Tensor<double, Vertex>({3}));
+  const auto owned = contract<Vertex>(contract<Vertex, Bone>(Grid({1, 3}, {4, 5, 6})), Scale({3}, {1, 2, 3}));
+  check(owned.evaluate().values().front() == 32);
+  rejects<std::invalid_argument>([&] { contract<Vertex>(product, Scale({4})).evaluate(); });
+  rejects<std::invalid_argument>([&] { contract<Vertex>(contract<Vertex, Bone>(a, Scale({2})), b).evaluate(); });
+}
+
+void schedules() {
+  const Weights w({3, 2}, {1, 2, 3, 4, 5, 6});
+  const Transforms m({2});
+  const Positions p({3});
+  const auto blend = contract<Vertex, Row, Col>(w, m);
+  const auto skin = contract<Vertex, Row>(blend, p);
+  static_assert(decltype(blend)::kernel == Kernel::product);
+  static_assert(decltype(skin)::kernel == Kernel::apply_four);
+  const auto permuted = contract<Row, Vertex>(blend, p);
+  static_assert(decltype(permuted)::kernel == Kernel::strided);
+  check(permuted.evaluate() == einsum<Row, Vertex>(blend.evaluate(), p));
+  const auto shared = contract<Vertex, Row>(blend, Tensor<float, Col>({}, {1, 2, 3, 4}));
+  static_assert(decltype(shared)::kernel == Kernel::stream);
+  check(shared.evaluate() == Skinned({3}));
+  check(contract<Vertex, Row>(contract<Vertex, Row, Col>(Weights({0, 2}), m), Positions({0})).evaluate() ==
+        Skinned({0}));
+  check(contract<Vertex, Row>(contract<Vertex, Row, Col>(Weights({3, 0}), Transforms({0})), p).evaluate() ==
+        Skinned({3}));
+  rejects<std::invalid_argument>([&] { contract<Vertex, Row>(blend, Positions({2})).evaluate(); });
+  rejects<std::invalid_argument>(
+      [&] { contract<Vertex, Row>(contract<Vertex, Row, Col>(w, Transforms({3})), p).evaluate(); });
+
+  // Rectangular matrices take the scalar streaming path with two reductions.
+  const Tensor<float, Bone, XYZ, Col> t({2},
+                                        {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 1, 1});
+  const Positions vectors({3}, {1, 2, 3, 4, 2, 1, 1, 1, 1, 0, 2, 1});
+  const auto rectangular = contract<Vertex, XYZ>(contract<Vertex, XYZ, Col>(w, t), vectors);
+  static_assert(decltype(rectangular)::kernel == Kernel::stream);
+  check(rectangular.evaluate() == einsum<Vertex, XYZ>(einsum<Vertex, XYZ, Col>(w, t), vectors));
 }
 } // namespace
 int main() {
   shapes();
   skinning();
   dense_skinning();
+  streaming();
+  schedules();
   std::puts("Named axes, broadcasting, contractions and skinning OK");
 }

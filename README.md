@@ -92,8 +92,10 @@ struct Col : Axis<4> {};
 auto skin(const Tensor<float, Vertex, Bone>& weights,
           const Tensor<float, Bone, Row, Col>& matrices,
           const Tensor<float, Vertex, Col>& rest) {
-  auto blended = einsum<Vertex, Row, Col>(weights, matrices);
-  return einsum<Vertex, Row>(blended, rest);
+  auto blended = contract<Vertex, Row, Col>(weights, matrices);
+  auto posed = contract<Vertex, Row>(blended, rest);
+  static_assert(decltype(posed)::kernel == Kernel::apply_four);
+  return posed.evaluate();
 }
 ```
 
@@ -102,6 +104,18 @@ Axis types identify dimensions. The constructor takes only dynamic extents in de
 The template arguments of `einsum` name the output axes in order. Other axes are summed. In a product each summed axis must occur in at least two inputs. Use a unary contraction to reduce a single input. Missing axes broadcast with zero stride. Matching axes require equal extents, even for an extent of one. Duplicate axes within an operand or output are rejected. There is no implicit diagonal or scalar conversion.
 
 The compiler selects Eigen for contiguous row-major float products of the form `[M,K] × [K,...] → [M,...]`. Other contractions use a strided loop. The single call `einsum<Vertex, Row>(weights, matrices, rest)` avoids the blended buffer and uses that generic loop. Each call owns its output. The [skinning test](tests/tensor.cc) compares both paths with an independent reference. The editor still uses the procedural arm.
+
+### Lazy contractions
+
+`contract` uses the same axis rules and returns an expression. Calling `.evaluate()` produces an owning tensor. Named tensors are borrowed and must outlive evaluation. The tree owns temporary tensors and nested expressions. Copying a named expression also copies any tensors it owns. Move that expression to transfer ownership. Repeated evaluation reads the latest input values. Materialize a shared result once with `.evaluate()` or `einsum` when you want to reuse it across consumers.
+
+The compile-time scheduler considers a binary operation and its left child together. It streams the child when the consumer's loop order matches all child output axes exactly. This keeps the child reduction inside the consumer loop. A permutation or an extra broadcast axis falls back to evaluating the children first. The scheduler works on pairs within an expression tree. It does not merge separate frame graph nodes or cache common subexpressions.
+
+- `Kernel::stream` computes one intermediate scalar at a time.
+- `Kernel::apply_four` uses Eigen for float `[V,B] × [B,R,C] → [V,R,C]` followed by `[V,R,C] × [V,C] → [V,R]`, with static R = C = 4. Each vertex needs one local 4×4 accumulator. Floating-point rounding can differ from a full Eigen matrix product.
+- `Kernel::product` and `Kernel::strided` execute individual contractions.
+
+Build the native `fusion_bench` target to compare eager, lazy and direct contraction on identical inputs. The [benchmark](tools/bench/fusion.cc) rotates execution order and checks all output coordinates outside the timed section. It includes the output allocation. Each eliminated float matrix saves 64 bytes of intermediate tensor payload per vertex, or 32 KiB per block in `frame_bench`. Tensor storage remains outside the frame output budget.
 
 To profile the [small consumer](tools/bench/tensor.cc), compile it with the module paths and flags of the tensor test and add `-ftime-trace -ftime-trace-granularity=0`. Keep module compilation separate. Trace categories can overlap, so measure elapsed time without tracing as well.
 

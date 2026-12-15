@@ -38,8 +38,8 @@ void deform(Tile& out, From<rest, Points::Block> vertices, From<pose, Rig::Block
     for (auto b : std::views::iota(0, 16))
       weights.data()[16 * v + b] = float(1 + (v + b) % 16) / 136;
   }
-  const auto blend = einsum<Vertex, Row, Col>(weights, matrices.value.values().front());
-  const auto positions = einsum<Vertex, Row>(blend, p);
+  const auto blend = contract<Vertex, Row, Col>(weights, matrices.value.values().front());
+  const auto positions = contract<Vertex, Row>(blend, p).evaluate();
   if (n != width)
     throw std::logic_error("The benchmark expects full blocks");
   for (auto v : std::views::iota(std::size_t{}, n))
