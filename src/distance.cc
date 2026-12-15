@@ -205,6 +205,19 @@ struct Capsule {
   Vector start, end;
   double radius;
 };
+inline double clearance(const Capsule& a, const Capsule& b) {
+  for (auto& c : {a, b})
+    if (!finite(c.start) || !finite(c.end) || !(c.radius > 0) || !std::isfinite(c.radius))
+      throw std::invalid_argument("Invalid capsule");
+  Triangle p{a.start, a.end, a.end}, q{b.start, b.end, b.end};
+  detail::Closest nearest;
+  nearest.project(p, q, false);
+  nearest.project(q, p, true);
+  nearest.edges(p, q);
+  if (!std::isfinite(nearest.squared))
+    throw Unresolved("Invalid axis separation");
+  return std::sqrt(nearest.squared) - a.radius - b.radius;
+}
 // The segment has one nonzero edge in each direction. The feature search
 // already handles zero-length edges and skips faces of zero area.
 inline Distance distance(const Triangle& a, const Capsule& b) {

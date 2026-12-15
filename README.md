@@ -29,7 +29,7 @@ Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Us
 ```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test topology_test collision_test exchange_test constraints_test differentiation_test atlas_test human_test tissue_test actuation_test -j 2
+cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test topology_test collision_test exchange_test constraints_test differentiation_test atlas_test human_test tissue_test actuation_test motion_test -j 2
 ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
@@ -201,6 +201,8 @@ The first command dispatches independent sampling requests to four workers. Each
 
 ## Geometry
 
+The [reach study](docs/motion.md) compares planted, premature and load-shifted heel rises. Run `motion_test` for the boundary, support and replay checks.
+
 The [actuation study](docs/actuation.md) compares prescribed poses, recorded drive and tracking under changing loads. Run `actuation_test` for the mechanical and recruitment checks.
 
 The [tissue study](docs/tissue.md) compares passive stretch, fiber activation and calf contact on three local meshes. Run `tissue_test` for deformation and replay checks.
@@ -231,6 +233,8 @@ The [differentiation guide](docs/differentiation.md) covers parameter directions
 | `inbetween.exchange` | Coupled solver groups, boundary impulses, work and convergence reports |
 | `inbetween.distance` | Triangle witnesses, plane distance and continuous contact tests |
 | `inbetween.collision` | Swept bounds, ordered contact batches and persistent support |
+| `inbetween.motion` | Locked windows, time-scaled trajectory costs, reaction loads and support margins |
+| `inbetween.reach` | Bilateral crouch, asymmetric reach, pressure adjustment and measurements |
 | `inbetween.actuation` | Single-coordinate dynamics, muscle paths, bounded recruitment and tracking |
 | `inbetween.tissue` | Tetrahedral muscle, tendon routing, compliant outer layer, skin sampling and replay |
 | `inbetween.articulation` | Rigid sockets, coupled axes, bounded poses, support and point IK |

@@ -22,9 +22,9 @@ struct Digit {
   Body first, last;
 };
 struct Limb {
-  Control hip, adduction, rotation, knee, ankle, toe;
+  Control hip, adduction, rotation, knee, ankle, bank, toe;
   Body femur, tibia, patella, foot, toes;
-  Control raise, elbow, twist, wrist;
+  Control raise, spread, elbow, twist, wrist;
   Body clavicle, scapula, upper, ulna, radius, hand;
   std::array<Digit, 5> digits;
 };
@@ -69,6 +69,7 @@ inline Human human(Dimensions d) {
     l.knee = range(0, 2.35);
     // Example pose-dependent range for dorsiflexion, not a measured clinical limit.
     l.ankle = r.control({{{-.8}, {.85}}, {}, false, Conditional{l.knee, poly({-.8}), poly({.12, .53})}});
+    l.bank = range(-.35, .35);
     l.toe = range(-.35, 1.35);
     l.femur = r.attach(
         h.pelvis,
@@ -82,10 +83,11 @@ inline Human human(Dimensions d) {
                                    {},
                                    {{l.knee, z, poly({-.72, 0})}},
                                    {{l.knee, x, poly({-.012, 0, .045})}, {l.knee, y, poly({-.032, .02})}}});
-    l.foot = hinge(l.tibia, y * (-d.leg.tibia), l.ankle, z);
+    l.foot = r.attach(l.tibia, {Rigid{y * (-d.leg.tibia)}, {}, {{l.ankle, z}, {l.bank, x * sign}}});
     l.toes = hinge(l.foot, h.sole().ball, l.toe, z);
 
     l.raise = range(-.45, 2.9);
+    l.spread = range(-.45, 1.4);
     l.elbow = range(0, 2.55);
     l.twist = range(-1.35, 1.35);
     l.wrist = range(-.85, .85);
@@ -93,7 +95,8 @@ inline Human human(Dimensions d) {
     l.scapula = r.attach(
         l.clavicle,
         {Rigid{z * (sign * .26 * d.torso)}, {}, {{l.raise, z, poly({.26, 0})}}, {{l.raise, y, poly({.012, 0})}}});
-    l.upper = r.attach(l.scapula, {Rigid{z * (sign * .08 * d.torso)}, {}, {{l.raise, z, poly({.74, 0})}}});
+    l.upper = r.attach(l.scapula,
+                       {Rigid{z * (sign * .08 * d.torso)}, {}, {{l.raise, z, poly({.74, 0})}, {l.spread, x * -sign}}});
     l.ulna = hinge(l.upper, y * (-d.upper_arm), l.elbow, z);
     l.radius = hinge(l.ulna, {}, l.twist, y * sign);
     l.hand = hinge(l.radius, y * (-d.forearm), l.wrist, z);

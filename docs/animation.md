@@ -45,7 +45,9 @@ A feedback edge in this diagram crosses a committed tick. A same-step cycle requ
 
 ## Work breakdown
 
-The numbers describe the integration order. Independent issues can proceed once their listed prerequisites are available. Each linked issue contains acceptance checks. Related prototypes and editor tasks are comparison points. GitHub tracks the blocking edges separately.
+The stage numbers group capabilities. After the [motion study](motion.md) in #39, fit the character profile in [#43](https://github.com/j4niwzis/inbeetween/issues/43). Use that profile for garments and hair (#40 and #41), then drawing guides (#42) and the rain shot (#44). Recheck balance with the fitted proportions before choosing the support timing. Keep the approved head as a private source and verify the neck under motion (#84).
+
+Independent issues can proceed once their listed prerequisites are available. Each linked issue contains acceptance checks. Related prototypes and editor tasks are comparison points. GitHub tracks the blocking edges separately.
 
 | Stage | Work item | Blocked by |
 | --- | --- | --- |
