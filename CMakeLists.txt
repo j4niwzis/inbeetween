@@ -35,11 +35,11 @@ find_package(skiff-framework 0.1.0 REQUIRED)
 
 include(cmake/eigen.cmake)
 add_library(arm STATIC)
-target_sources(arm PRIVATE src/projection.cc src/contraction.cc)
+target_sources(arm PRIVATE src/projection.cc src/contraction.cc src/registration.cc)
 target_link_libraries(arm PRIVATE Eigen3::Eigen)
 target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/math.cc src/timeline.cc src/simulation.cc src/checkpoint.cc src/history.cc src/time.cc
-  src/topology.cc src/binding.cc src/ring_surface.cc src/distance.cc src/collision.cc src/exchange.cc src/constraints.cc
+  src/topology.cc src/atlas.cc src/binding.cc src/ring_surface.cc src/distance.cc src/collision.cc src/exchange.cc src/constraints.cc
   src/geometry.cc src/skeleton.cc src/garment.cc src/bake.cc src/archive.cc
   src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
   src/raster.cc src/tensor.cc src/differentiation.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
@@ -62,6 +62,9 @@ add_test(NAME exchange COMMAND exchange_test)
 add_executable(collision_test tests/collision.cc)
 target_link_libraries(collision_test PRIVATE arm)
 add_test(NAME collision COMMAND collision_test)
+add_executable(atlas_test tests/atlas.cc)
+target_link_libraries(atlas_test PRIVATE arm)
+add_test(NAME atlas COMMAND atlas_test)
 add_executable(topology_test tests/topology.cc)
 target_link_libraries(topology_test PRIVATE arm)
 add_test(NAME topology COMMAND topology_test)
@@ -127,6 +130,8 @@ else()
   target_link_libraries(arena_test PRIVATE arm)
   add_test(NAME arena COMMAND arena_test)
   set_tests_properties(arena PROPERTIES TIMEOUT 30)
+  add_executable(atlas_report EXCLUDE_FROM_ALL tools/atlas/report.cc)
+  target_link_libraries(atlas_report PRIVATE arm)
   add_executable(topology_bench EXCLUDE_FROM_ALL tools/bench/topology.cc)
   target_link_libraries(topology_bench PRIVATE arm)
   add_executable(fusion_bench EXCLUDE_FROM_ALL tools/bench/fusion.cc)
