@@ -48,13 +48,13 @@ void clocks() {
   for (int hz : {24, 60, 144}) {
     PlaybackClock clock;
     clock.reset(0);
-    int ticks = 0;
+    std::int64_t ticks = 0;
     for (int i : std::views::iota(1, 4 * hz + 1))
       ticks += clock.advance(double(i) / hz, true);
     check(ticks == 96);
     check(clock.advance(10, false) == 0);
     check(clock.advance(10, true) == 0);
-    check(clock.advance(20, true) == 6);
+    check(clock.advance(20, true) == 240);
     check(clock.advance(1, true) == 0);
   }
 }

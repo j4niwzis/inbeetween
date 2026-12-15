@@ -27,7 +27,7 @@ Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Us
 ```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-cmake --build build/desktop --target inbetween render core_test expression_test -j 2
+cmake --build build/desktop --target inbetween render core_test expression_test timeline_test frame_test tensor_test arena_test -j 2
 ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
@@ -122,6 +122,26 @@ Build the native `fusion_bench` target to compare eager, lazy and direct contrac
 
 To profile the [small consumer](tools/bench/tensor.cc), compile it with the module paths and flags of the tensor test and add `-ftime-trace -ftime-trace-granularity=0`. Keep module compilation separate. Trace categories can overlap, so measure elapsed time without tracing as well.
 
+## Scene time
+
+```cpp
+import inbetween.time;
+import inbetween.bend;
+using namespace ib;
+
+constexpr auto now = frame_time({22}, Rate(22));
+constexpr TimeMap slow{{}, Rational(1, 2)};
+constexpr auto local = slow(now);
+static_assert(step_at_or_before(local, Rate(120)).value == 60);
+constexpr float angle_at_half_second = bend::evaluate_at(local, authored_rate, 1.f);
+```
+
+The example loop has 96 authored samples at 24 Hz. Its duration stays four seconds when viewed at another rate. The bend graph takes the requested scene instant and the authored rate as typed inputs. The editor still displays and edits whole frames at 24 fps. Its clock counts elapsed time across a delayed callback. A pause resets the fractional remainder. A presentation skip is independent of the number of physical steps.
+
+`Rational` stores a reduced signed 64-bit numerator and a positive 64-bit denominator. Arithmetic uses Clang's double-width integer extension. An invalid rate or denominator throws `std::invalid_argument`. An unrepresentable reduced result throws `std::overflow_error`. Map absolute indices to time and use floor for the preceding step, including negative offsets.
+
+Use `Exact<fn>::sample(t)` for a pure evaluator. A `Recording<T>` takes increasing `Timed<T>` keys. Select `Hold{}` or `Interpolate<linear>{}` and specify `Outside::reject` or `Outside::clamp` at each lookup. `Interpolate<degrees>` follows the shortest arc for a scalar angle. The old value holds up to a cut and the new key wins at the cut. For a stateful driver, mapping the time of a recording preserves the original integration. Mapping the input before integration changes its effect over time. See [timeline tests](tests/timeline.cc).
+
 ## Source layout
 
 | Module | Responsibility |
@@ -131,7 +151,8 @@ To profile the [small consumer](tools/bench/tensor.cc), compile it with the modu
 | `inbetween.snapshot` | Versioned inputs, transactional edits and shared blocks |
 | `inbetween.frame`, `inbetween.lifetime`, `inbetween.arena`, `inbetween.workers` | Incremental scheduling, aligned output storage, cache selection and worker dispatch |
 | `inbetween.graph` | Typed input ports, dependency checks and cached evaluation |
-| `inbetween.math`, `inbetween.time` | Vector operations and the playback clock |
+| `inbetween.timeline` | Exact sample times, rate conversion, local maps and recorded tracks |
+| `inbetween.math`, `inbetween.time` | Vector operations, sample phase and the presentation clock |
 | `inbetween.geometry`, `inbetween.skeleton` | Mesh construction and the two-bone sample chain |
 | `inbetween.garment` | Procedural sleeve, palm and fingers |
 | `inbetween.raster` | Camera projection, shading and per-renderer buffers |

@@ -87,7 +87,9 @@ async function check(){
   input('frame',0);hit('play');
   for(let i=0;i<96;i++)step(1000/24);
   assert.equal(value('frame'),0);
-  hit('play');step();assert.equal(value('frame'),0);
+  step(500);assert.equal(value('frame'),12);
+  hit('play');step(500);assert.equal(value('frame'),12);
+  input('frame',0);
   assert.equal(d.querySelectorAll('button').length,17);
   assert.equal(elm('skiff').querySelectorAll('canvas').length,1);
   assert.ok(d.querySelector('#skiff style').textContent.includes('.skiff-avatar>img'));

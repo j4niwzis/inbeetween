@@ -65,8 +65,7 @@ inline float interpolate(float a, float b, float u) {
 }
 inline View interpolate(View a, View b, float u) {
   // At exactly half a turn preserve the direction chosen by the author.
-  const float delta = std::remainder(b.yaw - a.yaw, 360.f);
-  return {wrap_yaw(a.yaw + delta * u), std::lerp(a.pitch, b.pitch, u)};
+  return {static_cast<float>(degrees(a.yaw, b.yaw, u)), std::lerp(a.pitch, b.pitch, u)};
 }
 
 template <class T> struct Track {
@@ -154,13 +153,13 @@ struct Editor {
     preview.reset();
     follow();
   }
-  void advance(int steps) {
+  void advance(std::int64_t steps) {
     if (playing) {
-      frame = wrap(frame + steps);
+      frame = wrap(frame + static_cast<int>(steps % frames));
       follow();
     }
     if (orbit)
-      camera.yaw = wrap_yaw(camera.yaw + steps * 1.875f);
+      camera.yaw = wrap_yaw(camera.yaw + static_cast<float>(steps % (2 * frames)) * (180.f / frames));
   }
   void apply(const Command& command) {
     std::visit([this](auto op) { apply(op); }, command.action);

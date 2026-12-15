@@ -6,7 +6,7 @@ import inbetween.time;
 import inbetween.math;
 
 export namespace ib::bend {
-enum class Control { frame, strength };
+enum class Control { time, rate, strength };
 struct Interval {
   float start, duration;
 };
@@ -24,12 +24,12 @@ constexpr float combine(float base, float strength, float rise, float fall) {
   return base + strength * rise - strength * fall;
 }
 
-using Controls = Inputs<From<Control::frame, int>, From<Control::strength, float>>;
-using Operations = expr::Operations<phase, difference, scale, ramp, combine>;
+using Controls = Inputs<From<Control::time, SceneTime>, From<Control::rate, Rate>, From<Control::strength, float>>;
+using Operations = expr::Operations<phase_at, difference, scale, ramp, combine>;
 
 consteval auto scene(float low, float high) {
   expr::Builder<Controls, Operations, 8> b;
-  auto t = b.call<phase>(b.input<Control::frame>());
+  auto t = b.call<phase_at>(b.input<Control::time>(), b.input<Control::rate>());
   auto base = b.constant(low);
   auto amplitude = b.call<difference>(b.constant(high), base);
   auto strength = b.call<scale>(amplitude, b.input<Control::strength>());
@@ -40,7 +40,10 @@ consteval auto scene(float low, float high) {
 
 inline constexpr auto plan = scene(8.f, 129.f);
 
+constexpr float evaluate_at(SceneTime time, Rate rate, float strength) {
+  return expr::Executor<plan>::run({time}, {rate}, {strength});
+}
 constexpr float evaluate(int frame, float strength) {
-  return expr::Executor<plan>::run({frame}, {strength});
+  return evaluate_at(frame_time({frame}, authored_rate), authored_rate, strength);
 }
 } // namespace ib::bend

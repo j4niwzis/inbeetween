@@ -254,7 +254,7 @@ struct Hooks {
 #endif
   template <class M> void frame(M& m, double seconds) {
     const auto& e = *m.template look<Editor>();
-    const int steps = clock.advance(seconds, e.playing || e.orbit);
+    const auto steps = clock.advance(seconds, e.playing || e.orbit);
     if (steps)
       (void)m.apply(model::over<Editor>([steps](Editor x) {
         x.advance(steps);
