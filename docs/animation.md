@@ -177,7 +177,7 @@ An impact carries an event ID, source, time and world-space point. Place expandi
 <a name="stage-10"></a>
 ## 10. Sayeon and the rain shot
 
-Fit proportions to authorized landmarks across available views. Solve camera parameters separately and reserve a view or pose for validation. Mark occluded points and uncertain depths. Preserve one rest skeleton across all cameras. Review jaw projection from the neck, shoulder position, arm reach, hip width and leg proportions. Keep reference images outside the public repository.
+Use the [shared profile and socket checks](profile.md) to fit proportions to authorized landmarks across available views. Solve camera parameters separately and reserve a view or pose for validation. Mark occluded points and uncertain depths. Preserve one rest skeleton across all cameras. Review jaw projection from the neck, shoulder position, arm reach, hip width and leg proportions. Keep reference images outside the public repository.
 
 | Phase | Motion to review | Evidence |
 | --- | --- | --- |

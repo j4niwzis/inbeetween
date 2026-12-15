@@ -11,7 +11,12 @@ struct Posture {
   rig::Pose q;
   rig::Rigid base;
 };
-inline Posture descent(const rig::Human& h, Stance stance, double u, double correction = 0) {
+struct Direction {
+  double tilt{}, spread{}, swivel{}, nod{};
+  std::optional<Vector> head_center{};
+  double roll_bias{};
+};
+inline Posture descent(const rig::Human& h, Stance stance, double u, double correction = 0, Direction direction = {}) {
   using namespace rig;
   auto q = h.rig.rest();
   auto ease = [](double t) {
@@ -24,7 +29,8 @@ inline Posture descent(const rig::Human& h, Stance stance, double u, double corr
   auto knee = .16 + 2.13 * u;
   auto ankle = .09 + .66 * u - .48 * lift;
   if (stance == Stance::raised)
-    ankle = .09 + .66 * u + .160 * ease((u - .04) / .59) - .12 * ease((u - .56) / .44) - .86 * lift;
+    ankle =
+        .09 + .66 * u + .160 * ease((u - .04) / .59) - .12 * ease((u - .56) / .44) - (.86 + direction.roll_bias) * lift;
   for (auto& l : {h.left, h.right}) {
     q[l.knee.index] = {knee};
     q[l.ankle.index] = {ankle + correction};
@@ -39,7 +45,7 @@ inline Posture descent(const rig::Human& h, Stance stance, double u, double corr
   auto flat = Rigid{{0, .06, .5 * h.dimensions.hip_width}};
   auto goal = foot(h.sole(), flat, lift > 0 ? Support::rolling : Support::planted, {lift});
   auto rotation = goal * turn(x, {-bank}) * raw[r.foot].inverse();
-  double tilt = -.33 * u;
+  double tilt = (-.33 + direction.tilt) * u;
   for (auto& l : {h.left, h.right}) {
     q[l.bank.index] = {bank};
     q[l.hip.index] = {std::atan2(-rotation.j.x, rotation.j.y) - tilt};
@@ -50,7 +56,9 @@ inline Posture descent(const rig::Human& h, Stance stance, double u, double corr
   q[h.bend.index] = {.03 + .99 * u};
   q[r.raise.index] = {.3 + .5 * u};
   q[r.elbow.index] = {2.3 - .35 * u};
-  q[r.spread.index] = {.19};
+  q[r.spread.index] = {.19 + direction.spread * u};
+  q[h.left.swivel.index] = {direction.swivel * u};
+  q[h.nod.index] = {direction.nod * u};
   q[h.left.raise.index] = {.10 + 1.05 * u};
   q[h.left.spread.index] = {.12};
   q[h.left.elbow.index] = {.32};
@@ -64,11 +72,12 @@ inline rig::Solution touch(const rig::Human& h, Posture p, Vector goal) {
   auto& l = h.left;
   return rig::solve(h.rig, std::move(p.q), tip(h), goal, p.base, 1.e-8, {l.raise, l.spread, l.elbow, l.wrist});
 }
-inline std::vector<motion::Particle> particles(const rig::Human& h, const rig::Frames& f) {
+inline std::vector<motion::Particle> particles(const rig::Human& h, const rig::Frames& f,
+                                               std::optional<Vector> head = {}) {
   auto torso = h.dimensions.torso;
   std::vector<motion::Particle> m{{8, f[h.pelvis].origin},
                                   {16, f[h.spine].apply({.035, .4 * torso, 0})},
-                                  {5, f[h.spine].apply({.04, 1.1 * torso, 0})}};
+                                  {5, head ? f[h.head].apply(*head) : f[h.spine].apply({.04, 1.1 * torso, 0})}};
   auto segment = [&](double kg, rig::Body a, rig::Body b) { m.push_back({kg, (f[a].origin + f[b].origin) * .5}); };
   for (auto& l : {h.left, h.right}) {
     segment(6, l.femur, l.tibia);
@@ -108,6 +117,7 @@ struct Trial {
   motion::Mode mode;
   int hz = 60;
   Vector goal{.42, 0, -.31};
+  Direction direction{};
   std::size_t contact() const {
     if (hz < 10 || hz > 1000)
       throw std::invalid_argument("Invalid study frequency");
@@ -128,7 +138,7 @@ struct Trial {
   }
   rig::Solution request_touch(const rig::Human& h, std::size_t index) const {
     auto phase = motion::solve(window(), mode);
-    return touch(h, descent(h, stance, phase.at(index)), goal);
+    return touch(h, descent(h, stance, phase.at(index), 0, direction), goal);
   }
 
  private:
@@ -192,11 +202,11 @@ struct Trial {
       throw std::invalid_argument("Incomplete reach goals");
     w.goals = goals;
     auto phase = motion::solve(w, mode);
-    auto end = touch(h, descent(h, stance, phase[contact()]), goal);
+    auto end = touch(h, descent(h, stance, phase[contact()], 0, direction), goal);
     if (!end.reached)
       throw std::domain_error("Unreachable water contact");
     auto& l = h.left;
-    auto initial = descent(h, stance, 0);
+    auto initial = descent(h, stance, 0, 0, direction);
     std::vector<Sample> out;
     std::vector<double> delta(phase.size());
     auto passes = stance == Stance::raised && mode == motion::Mode::interval ? 3 : 0;
@@ -204,7 +214,7 @@ struct Trial {
       out.clear();
       for (std::size_t i = 0; i < phase.size(); ++i) {
         auto u = phase[i];
-        auto p = descent(h, stance, u, delta[i]);
+        auto p = descent(h, stance, u, delta[i], direction);
         for (auto [j] : {l.raise, l.spread, l.elbow, l.wrist})
           p.q[j].value = std::lerp(initial.q[j].value, end.pose[j].value, u);
         if (i >= contact()) {
@@ -232,7 +242,7 @@ struct Trial {
         }
         auto side = h.dimensions.hip_width * .5;
         motion::Patch patch{heel > 1.e-9 ? sole.ball.x : sole.heel.x, sole.ball.x + toe, -side, side};
-        auto masses = particles(h, f);
+        auto masses = particles(h, f, direction.head_center);
         auto finger = f.at(tip(h));
         auto space = clearance(h, f);
         out.push_back({std::move(f), std::move(masses), patch, {}, space, drift, gap, heel, finger});

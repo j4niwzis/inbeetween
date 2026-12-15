@@ -9,6 +9,10 @@ export namespace ib::rig {
 struct Dimensions {
   atlas::Lengths leg;
   double hip_width = .18, torso = .51, upper_arm = .3, forearm = .25, foot_length = .24;
+  // Preserve the original torso-relative width unless a profile supplies a socket distance.
+  std::optional<double> shoulders{};
+  double socket_height = .12, socket_forward = .01;
+  double shoulder_width() const { return shoulders.value_or(.68 * torso); }
 };
 // Use socket-to-socket distances, even when the two bones have different local bases.
 inline Dimensions fit_dimensions(Dimensions base, const atlas::Leg& leg) {
@@ -24,7 +28,7 @@ struct Digit {
 struct Limb {
   Control hip, adduction, rotation, knee, ankle, bank, toe;
   Body femur, tibia, patella, foot, toes;
-  Control raise, spread, elbow, twist, wrist;
+  Control raise, spread, swivel, elbow, twist, wrist;
   Body clavicle, scapula, upper, ulna, radius, hand;
   std::array<Digit, 5> digits;
 };
@@ -34,6 +38,11 @@ struct Human {
   Control tilt, bend, twist;
   Body pelvis, spine;
   Limb left, right;
+  Body head;
+  Control nod, turn_head, lean;
+  Rigid socket() const {
+    return Rigid{{dimensions.socket_forward, .77 * dimensions.torso + dimensions.socket_height, 0}};
+  }
   // Place the whole hierarchy from a single prescribed support, preserving all relative joint transforms.
   Frames supported(Pose q, const Limb& leg, Rigid flat, Support mode, Angle lift = {}, Rigid free_pose = {}) const {
     if (mode != Support::free)
@@ -45,9 +54,12 @@ struct Human {
   Sole sole() const { return {{-.25 * dimensions.foot_length, -.06, 0}, {.52 * dimensions.foot_length, -.06, 0}}; }
 };
 inline Human human(Dimensions d) {
-  for (double size : {d.leg.femur, d.leg.tibia, d.hip_width, d.torso, d.upper_arm, d.forearm, d.foot_length})
+  for (double size : {d.leg.femur, d.leg.tibia, d.hip_width, d.torso, d.upper_arm, d.forearm, d.foot_length,
+                      d.shoulder_width(), d.socket_height})
     if (!(size > 0) || !std::isfinite(size))
       throw std::invalid_argument("Invalid body dimension");
+  if (!std::isfinite(d.socket_forward))
+    throw std::invalid_argument("Invalid head position");
   Human h{};
   h.dimensions = d;
   auto& r = h.rig;
@@ -88,15 +100,18 @@ inline Human human(Dimensions d) {
 
     l.raise = range(-.45, 2.9);
     l.spread = range(-.45, 1.4);
+    l.swivel = range(-1.6, 1.6);
     l.elbow = range(0, 2.55);
     l.twist = range(-1.35, 1.35);
     l.wrist = range(-.85, .85);
     l.clavicle = r.attach(h.spine, {Rigid{y * (.77 * d.torso)}, {}, {{l.raise, x, poly({-.08 * sign, 0})}}});
-    l.scapula = r.attach(
-        l.clavicle,
-        {Rigid{z * (sign * .26 * d.torso)}, {}, {{l.raise, z, poly({.26, 0})}}, {{l.raise, y, poly({.012, 0})}}});
-    l.upper = r.attach(l.scapula,
-                       {Rigid{z * (sign * .08 * d.torso)}, {}, {{l.raise, z, poly({.74, 0})}, {l.spread, x * -sign}}});
+    l.scapula = r.attach(l.clavicle, {Rigid{z * (sign * (.5 * d.shoulder_width() - .08 * d.torso))},
+                                      {},
+                                      {{l.raise, z, poly({.26, 0})}},
+                                      {{l.raise, y, poly({.012, 0})}}});
+    l.upper = r.attach(l.scapula, {Rigid{z * (sign * .08 * d.torso)},
+                                   {},
+                                   {{l.raise, z, poly({.74, 0})}, {l.spread, x * -sign}, {l.swivel, y * sign}}});
     l.ulna = hinge(l.upper, y * (-d.upper_arm), l.elbow, z);
     l.radius = hinge(l.ulna, {}, l.twist, y * sign);
     l.hand = hinge(l.radius, y * (-d.forearm), l.wrist, z);
@@ -111,6 +126,10 @@ inline Human human(Dimensions d) {
   };
   h.left = side(-1);
   h.right = side(1);
+  h.nod = range(-.88, .88);
+  h.turn_head = range(-1.35, 1.35);
+  h.lean = range(-.62, .62);
+  h.head = r.attach(h.spine, {h.socket(), {}, {{h.nod, z}, {h.turn_head, y}, {h.lean, x}}});
   return h;
 }
 } // namespace ib::rig
