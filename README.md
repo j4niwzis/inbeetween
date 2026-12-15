@@ -29,7 +29,7 @@ Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Us
 ```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test frame_test tensor_test arena_test -j 2
+cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test -j 2
 ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
@@ -181,6 +181,24 @@ Updates are serialized. Readers may keep an immutable snapshot across updates. A
 
 Checkpoints use FIFO retention across the family of branches. RAM and disk limits count serialized payload bytes. They exclude the index, allocation overhead, temporary buffers and pinned solver states. Read `usage()` for live payload totals, rejected entries and failed writes. Disk reads verify size and checksum against the live index. Damaged records are discarded. The cache owns its scratch files for one session and releases them with the last history. It cannot reopen them after process exit. In a default WebAssembly build this filesystem is virtual.
 
+### Bake once and render two views
+
+A bake stores sampled geometry and contacts. It is independent of the camera and contains no resumable solver state. The [sleeve example](src/bake_study.cc) drives an elbow spring at 240 Hz from a 120 Hz target. It samples the existing procedural sleeve at 24 fps. Build the native `bake_demo` target, then run these commands from the repository root.
+
+```sh
+build/desktop/bake_demo create build/arm.ibb
+build/desktop/bake_demo verify build/arm.ibb
+build/desktop/bake_demo play build/arm.ibb > build/views.rgba
+```
+
+The first command dispatches independent sampling requests to four workers. Each request still advances its own simulation serially. The second runs a cold single-worker reference in reverse request order, checks byte equality and reports preview errors. The last process loads only the recorded mesh and emits alternating profile and orbit views as 960 × 640 RGBA frames. Render an MP4 directly with `tools/bake-views.sh` (FFmpeg with drawtext, DejaVu Sans and libx264). It runs all three commands and accepts optional executable, bake and output paths.
+
+**Compatibility.** A producer supplies a `bake::Key` with build, platform, backend, floating-point profile, solver and topology revisions, ordered input IDs and revisions, length unit, quality, sample rate, start time, local map and count. The demo hashes its own executable. Use the same binary for all three commands. The v1 manifest fixes time in seconds and geometry in binary32. Loading requires an exact key. The archive uses little-endian fields and a checksum for accidental damage. Installation reads back an exclusively staged file before renaming it over the destination. A stale `.pending` file blocks a new write. The writer does not promise power-loss durability.
+
+**Comparison.** Strict verification compares every encoded byte within a matching execution profile. Preview comparison requires matching discrete fields, time and event identity. It reports maximum absolute component errors for positions, normals and contact points. The demo rounds preview positions to 1/16 mm and accepts up to 1/32 mm per coordinate. Normals and contact points must match exactly. The demonstration has no physical collisions. The [archive tests](tests/bake.cc) include synthetic events.
+
+**Current scope.** One fixed mesh uses vertex and face indices as stable identities. Slots must keep their meaning across all samples. The on-disk face table is shared. In memory each sample owns a mesh. Files and decoded mesh arrays are each capped at 256 MiB. Temporary buffers, events and simultaneous copies add to peak memory. See [the roadmap](https://github.com/j4niwzis/inbeetween/issues/25) for streaming, automatic provenance and multi-object playback.
+
 ## Source layout
 
 | Module | Responsibility |
@@ -190,6 +208,7 @@ Checkpoints use FIFO retention across the family of branches. RAM and disk limit
 | `inbetween.snapshot` | Versioned inputs, transactional edits and shared blocks |
 | `inbetween.frame`, `inbetween.lifetime`, `inbetween.arena`, `inbetween.workers` | Incremental scheduling, aligned output storage, cache selection and worker dispatch |
 | `inbetween.graph` | Typed input ports, dependency checks and cached evaluation |
+| `inbetween.bake`, `inbetween.archive` | Ordered surface capture, strict archives and preview error reports |
 | `inbetween.history`, `inbetween.checkpoint` | Branches, bounded checkpoint storage and replay |
 | `inbetween.simulation` | Independent fixed steps and atomic publication of simultaneous updates |
 | `inbetween.timeline` | Exact sample times, rate conversion, local maps and recorded tracks |
