@@ -35,11 +35,11 @@ find_package(skiff-framework 0.1.0 REQUIRED)
 
 include(cmake/eigen.cmake)
 add_library(arm STATIC)
-target_sources(arm PRIVATE src/projection.cc)
+target_sources(arm PRIVATE src/projection.cc src/contraction.cc)
 target_link_libraries(arm PRIVATE Eigen3::Eigen)
 target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/math.cc src/time.cc src/geometry.cc src/skeleton.cc src/garment.cc
-  src/raster.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
+  src/raster.cc src/tensor.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
 add_executable(inbetween)
 target_link_libraries(inbetween PRIVATE arm)
 target_sources(inbetween PRIVATE FILE_SET CXX_MODULES FILES ui/editor.cc ui/controls.cc ui/page.cc)
@@ -47,13 +47,16 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_options(inbetween PRIVATE -fconstexpr-steps=100000000)
 endif()
 enable_testing()
+add_executable(tensor_test tests/tensor.cc)
+target_link_libraries(tensor_test PRIVATE arm)
+add_test(NAME tensor COMMAND tensor_test)
 if(EMSCRIPTEN)
-  option(INBETWEEN_WASM_SIMD "Require WebAssembly SIMD for mesh projection" ON)
+  option(INBETWEEN_WASM_SIMD "Enable WebAssembly SIMD for projection and tensor products" ON)
   if(INBETWEEN_WASM_SIMD)
-    # The web preset uses -O1. Enable SLP for the four independent dot products.
-    set_property(SOURCE src/projection.cc APPEND PROPERTY COMPILE_OPTIONS -msimd128
+    # The web preset uses -O1. Enable SLP in the Eigen kernels.
+    set_property(SOURCE src/projection.cc src/contraction.cc APPEND PROPERTY COMPILE_OPTIONS -msimd128
       "$<$<CONFIG:RelWithDebInfo>:-O2>")
-    target_link_options(inbetween PRIVATE -msimd128)
+    target_link_options(arm INTERFACE -msimd128)
   endif()
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   find_program(NODE_EXECUTABLE NAMES node nodejs REQUIRED)

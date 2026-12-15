@@ -13,7 +13,7 @@ Click the viewport to give it keyboard focus. Space toggles playback. The left a
 
 ## Build
 
-CME fetches the pinned Eigen 3.4.0 headers. Only the mesh projection implementation includes Eigen. It evaluates screen X, screen Y, depth and directional light together. The public scene and mesh types are independent of Eigen.
+CME fetches the pinned Eigen 3.4.0 headers. The projection and contraction implementations include Eigen privately. Projection evaluates screen X, screen Y, depth and directional light together. The public scene and mesh types are independent of Eigen.
 
 Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Use Clang 23 or newer (23.1.4 or newer with libstdc++). Use matching versions of Clang, clang-scan-deps and the standard library modules. Start with a new build directory when changing toolchains.
 
@@ -76,10 +76,38 @@ The default bend now comes from a [compile-time expression](src/bend.cc). Its ru
 inputs are frame and strength. See [the benchmark](tools/bench/README.md) for the
 builder API, performance comparison and limitations.
 
+## Named tensor axes
+
+```cpp
+import inbetween.tensor;
+using namespace ib::tensor;
+
+struct Vertex : Axis<> {};
+struct Bone : Axis<> {};
+struct Row : Axis<4> {};
+struct Col : Axis<4> {};
+
+auto skin(const Tensor<float, Vertex, Bone>& weights,
+          const Tensor<float, Bone, Row, Col>& matrices,
+          const Tensor<float, Vertex, Col>& rest) {
+  auto blended = einsum<Vertex, Row, Col>(weights, matrices);
+  return einsum<Vertex, Row>(blended, rest);
+}
+```
+
+Axis types identify dimensions. The constructor takes only dynamic extents in declaration order, then optional row-major values. For example, `Tensor<float, Vertex, Col> p({2}, {1,2,3,1, 4,5,6,1})` has shape 2 by 4. A rank-zero tensor has one element.
+
+The template arguments of `einsum` name the output axes in order. Other axes are summed. In a product each summed axis must occur in at least two inputs. Use a unary contraction to reduce a single input. Missing axes broadcast with zero stride. Matching axes require equal extents, even for an extent of one. Duplicate axes within an operand or output are rejected. There is no implicit diagonal or scalar conversion.
+
+The compiler selects Eigen for contiguous row-major float products of the form `[M,K] × [K,...] → [M,...]`. Other contractions use a strided loop. The single call `einsum<Vertex, Row>(weights, matrices, rest)` avoids the blended buffer and uses that generic loop. Each call owns its output. The [skinning test](tests/tensor.cc) compares both paths with an independent reference. The editor still uses the procedural arm.
+
+To profile the [small consumer](tools/bench/tensor.cc), compile it with the module paths and flags of the tensor test and add `-ftime-trace -ftime-trace-granularity=0`. Keep module compilation separate. Trace categories can overlap, so measure elapsed time without tracing as well.
+
 ## Source layout
 
 | Module | Responsibility |
 | --- | --- |
+| `inbetween.tensor` | Typed axes, broadcasting and tensor contractions |
 | `inbetween.expression`, `inbetween.bend` | Constant folding, dead code removal and the default bend expression |
 | `inbetween.graph` | Typed input ports, dependency checks and cached evaluation |
 | `inbetween.math`, `inbetween.time` | Vector operations and the playback clock |
