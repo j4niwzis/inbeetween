@@ -8,6 +8,13 @@ if(NOT COMMAND cme_declare_port AND NOT CMAKE_PROJECT_TOP_LEVEL_INCLUDES)
 endif()
 project(Inbetween LANGUAGES C CXX)
 
+# Older Clang builds lose range adaptor operators across libstdc++ modules.
+include(CheckCXXSymbolExists)
+check_cxx_symbol_exists(__GLIBCXX__ "version" inbetween_libstdcxx)
+if(inbetween_libstdcxx AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 23.1.4)
+  message(FATAL_ERROR "Clang with libstdc++ requires 23.1.4 or newer")
+endif()
+
 cme_declare_port(NAME skiff-framework PROVIDES skiff-framework skiff_framework
   GITHUB_REPOSITORY j4niwzis/skiff-framework
   GIT_TAG 2d3dc66e8aa666971324661bd932b4a5d92f3700
@@ -27,7 +34,9 @@ cme_options(skiff-framework "SKIFF_FRAMEWORK_APP ON" "SKIFF_FRAMEWORK_SITE OFF"
 find_package(skiff-framework 0.1.0 REQUIRED)
 
 add_library(arm STATIC)
-target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES src/arm.cc)
+target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
+  src/math.cc src/time.cc src/geometry.cc src/skeleton.cc src/garment.cc
+  src/raster.cc src/graph.cc src/arm.cc)
 add_executable(inbetween)
 target_link_libraries(inbetween PRIVATE arm)
 target_sources(inbetween PRIVATE FILE_SET CXX_MODULES FILES ui/editor.cc ui/controls.cc ui/page.cc)
@@ -38,7 +47,8 @@ enable_testing()
 if(EMSCRIPTEN)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   find_program(NODE_EXECUTABLE NAMES node nodejs REQUIRED)
-  target_sources(inbetween PRIVATE ui/browser.cc)
+  target_sources(inbetween PRIVATE ui/web_main.cc)
+  target_sources(inbetween PRIVATE FILE_SET CXX_MODULES FILES ui/browser.cc)
   target_link_libraries(inbetween PRIVATE skiff::framework)
   set_target_properties(inbetween PROPERTIES OUTPUT_NAME runtime SUFFIX .js)
   target_link_options(inbetween PRIVATE -fexceptions -sALLOW_MEMORY_GROWTH=1
@@ -53,10 +63,19 @@ if(EMSCRIPTEN)
   add_custom_target(web ALL DEPENDS "${CMAKE_BINARY_DIR}/Inbetween-02.html")
 else()
   target_compile_definitions(inbetween PRIVATE IB_DESKTOP=1)
-  target_sources(inbetween PRIVATE ui/desktop.cc)
-  target_sources(inbetween PRIVATE FILE_SET CXX_MODULES FILES ui/scene.cc tests/scene.cc)
+  target_sources(inbetween PRIVATE ui/desktop_main.cc)
+  target_sources(inbetween PRIVATE FILE_SET CXX_MODULES FILES ui/scene.cc tests/scene.cc ui/desktop.cc)
   target_link_libraries(inbetween PRIVATE skiff::app_window)
+  add_executable(core_test tests/core.cc)
+  target_link_libraries(core_test PRIVATE arm)
+  add_test(NAME core COMMAND core_test)
   add_executable(render src/render.cc)
+  target_sources(render PRIVATE FILE_SET CXX_MODULES FILES src/cli.cc)
   target_link_libraries(render PRIVATE arm)
+  foreach(invalid IN ITEMS "24x" "-1" "1;nan" "1;90;inf" "0;90;0;0;8" "0;90;0;0;1;2")
+    string(REPLACE ";" "-" case_name "${invalid}")
+    add_test(NAME "render-invalid-${case_name}" COMMAND render ${invalid})
+    set_tests_properties("render-invalid-${case_name}" PROPERTIES WILL_FAIL TRUE)
+  endforeach()
   add_test(NAME editor-scene COMMAND inbetween --check-scene)
 endif()

@@ -13,7 +13,7 @@ Click the viewport to give it keyboard focus. Space toggles playback. The left a
 
 ## Build
 
-Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Use matching versions of Clang, clang-scan-deps and the standard library modules. Start with a new build directory when changing toolchains.
+Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Use Clang 23 or newer (23.1.4 or newer with libstdc++). Use matching versions of Clang, clang-scan-deps and the standard library modules. Start with a new build directory when changing toolchains.
 
 [cmake-everywhere](https://github.com/j4niwzis/cmake-everywhere) resolves the C++ dependencies. Its default AUTO policy checks eligible installed packages first. The first configure may need network access. The project keeps the bootstrap scripts in `cmake/` and dependency revisions in `cme-lock.json`. Check `cme-report.txt` in the build directory for the chosen packages.
 
@@ -22,7 +22,7 @@ Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Us
 ```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-cmake --build build/desktop --target inbetween -j 2
+cmake --build build/desktop --target inbetween render core_test -j 2
 ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
@@ -55,11 +55,30 @@ cmake --build build/desktop --target render
 
 Arguments are the zero-based frame number, bend, yaw, pitch in degrees and the display mask. The mask bits are 1 for outlines, 2 for bones and 4 for mesh edges. The output is 960×640 RGBA. With no arguments the command writes the full sample loop. Use `bash tools/movie.sh` with FFmpeg, libx264, drawtext and DejaVu Sans for the comparison clip.
 
+## Evaluation
+
+The sample declares each operation once. Its parameters specify the inputs. For example, two clips can have the same pose type and still have distinct identities.
+
+```cpp
+template<auto A, auto B, auto W>
+SamplePose blend(From<A, SamplePose> a, From<B, SamplePose> b, From<W, float> weight) {
+  return {std::lerp(a.value.angle, b.value.angle, weight.value)};
+}
+```
+
+See [the core test](tests/core.cc) for a complete example. A node either returns a value or writes into its first argument to reuse an output buffer. The compiler checks writers, types and cycles. Each renderer owns one pipeline. A camera move updates projection and pixels while keeping the previous mesh. The frame reference stays valid until the renderer changes its output or is destroyed. Two renderers currently compute separate meshes.
+
 ## Source layout
 
 | Module | Responsibility |
 | --- | --- |
-| `inbetween.arm` | Procedural geometry, camera, shading and RGBA output |
+| `inbetween.graph` | Typed input ports, dependency checks and cached evaluation |
+| `inbetween.math`, `inbetween.time` | Vector operations and the playback clock |
+| `inbetween.geometry`, `inbetween.skeleton` | Mesh construction and the two-bone sample chain |
+| `inbetween.garment` | Procedural sleeve, palm and fingers |
+| `inbetween.raster` | Camera projection, shading and per-renderer buffers |
+| `inbetween.arm` | The sample pipeline and default motion |
+| `inbetween.cli` | Argument validation and streaming RGBA export |
 | `inbetween.editor` | Editor commands, keyframes and cyclic interpolation |
 | `inbetween.controls` | Control values and timeline overlays |
 | `inbetween.scene` | Native Skiff widgets and viewport interaction |
@@ -70,7 +89,7 @@ The sleeve uses an analytic surface with prescribed creases. The sample rig plac
 
 ## Contributing
 
-Write code, documentation, issues and commit messages in English. Follow the [mux and Skiff style guide](https://github.com/j4niwzis/mux/blob/main/CODE_STYLE.md). Use named modules, keep platform APIs at the boundary, and format C++ with clang-format. Link changes to the relevant issue and describe how to verify the result.
+Write code, documentation, issues and commit messages in English. Follow the [Inbetween and mux style guide](CODE_STYLE.md). Use named modules, keep platform APIs at the boundary, and format C++ with clang-format. Link changes to the relevant issue and describe how to verify the result.
 
 ## License
 

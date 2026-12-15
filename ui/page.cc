@@ -1,13 +1,15 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 export module inbetween.page;
 import std;
 import skiff.app;
+import skiff.widgets.web;
 import inbetween.arm;
 import inbetween.editor;
 import inbetween.controls;
 #ifdef IB_DESKTOP
 import inbetween.scene;
 #else
-extern "C" void show_pixels(const std::uint8_t *);
+extern "C" void show_pixels(const std::uint8_t*);
 extern "C" void install_keyboard();
 extern "C" int viewport_width();
 #endif
@@ -23,99 +25,187 @@ inline Look strip() {
   return hbox(10);
 }
 #endif
-// A custom page leaf. Skiff handles event delivery and model observation.
-template <Kind K> struct Element : skiff::web::Node {
-  using Out = skiff::model::Types<Command>;
+
+template <class Spec> struct Element;
+template <> struct Element<ButtonSpec> : skiff::widgets::web::SendButton<Command> {
+  using Base = skiff::widgets::web::SendButton<Command>;
+  ButtonSpec spec;
+  Fields shown;
+  explicit Element(ButtonSpec s) : Base(s.label, Command{s.action}), spec(s), shown(s.evaluate(Editor{})) {}
+  void read(const Editor& e) {
+    auto fresh = spec.evaluate(e);
+    if (fresh == shown)
+      return;
+    shown = std::move(fresh);
+    setLabel(shown.text);
+    markDirty();
+  }
+  void markup(skiff::web::Markup& m) {
+    Base::markup(m);
+    m.attr("id", spec.id);
+    if (shown.disabled)
+      m.attr("disabled", "disabled");
+    if (shown.pressed >= 0)
+      m.attr("aria-pressed", shown.pressed ? "true" : "false");
+  }
+  bool onDom(skiff::web::Part part, std::string_view event, std::string_view value) {
+    return !shown.disabled && Base::onDom(part, event, value);
+  }
+};
+template <class Spec> struct Field : skiff::web::Node {
   Spec spec;
   Fields shown;
-  Command pending{Action::none};
-  bool dragging = false;
-  float x = 0, y = 0;
-  explicit Element(Spec s) : spec(s), shown(s.evaluate(Editor{})) {}
-  static constexpr std::string_view tag() {
-    if constexpr (K == Kind::range) return "input";
-    if constexpr (K == Kind::button) return "button";
-    if constexpr (K == Kind::viewport) return "canvas";
-    return "span";
+  explicit Field(Spec s) : spec(s), shown(s.evaluate(Editor{})) {}
+  void read(const Editor& e) {
+    auto fresh = spec.evaluate(e);
+    if (fresh == shown)
+      return;
+    shown = std::move(fresh);
+    markDirty();
   }
-  void read(const Editor &e) {
-    Fields fresh = spec.evaluate(e);
-    if (fresh != shown) {
-      shown = std::move(fresh);
-      markDirty();
-    }
-  }
-  void markup(skiff::web::Markup &m) {
+};
+template <> struct Element<LabelSpec> : Field<LabelSpec> {
+  using Field::Field;
+  static constexpr std::string_view tag() { return "span"; }
+  void markup(skiff::web::Markup& m) {
     m.attr("id", spec.id);
-    if constexpr (K == Kind::range) {
-      m.attr("type", "range");
-      m.attr("min", std::to_string(spec.low));
-      m.attr("max", std::to_string(spec.high));
-      m.attr("aria-label", spec.label);
-      m.value(std::to_string(shown.value));
-      m.listen("input");
-    } else if constexpr (K == Kind::viewport) {
-      m.attr("width", "960");
-      m.attr("height", "640");
-      m.attr("aria-label", spec.label);
-      for (auto name : {"pointerdown", "pointermove", "pointerup", "pointercancel", "pointerleave"})
-        m.listen(name);
-    } else {
-      m.text(shown.text);
-      if constexpr (K == Kind::button) {
-        m.attr("type", "button");
-        m.listen("click");
-        if (shown.disabled) m.attr("disabled", "disabled");
-        if (shown.pressed >= 0) m.attr("aria-pressed", shown.pressed ? "true" : "false");
-      }
-    }
+    m.text(shown.text);
   }
-  bool onDom(skiff::web::Part, std::string_view event, std::string_view value) {
-    pending = {spec.action};
-    if constexpr (K == Kind::button) return event == "click" && !shown.disabled;
-    if constexpr (K == Kind::range) {
-      int n = 0;
-      auto [p, err] = std::from_chars(value.data(), value.data() + value.size(), n);
-      if (event != "input" || err != std::errc{} || p != value.data() + value.size()) return false;
-      pending.x = float(std::clamp(n, spec.low, spec.high));
-      return true;
-    }
-    if constexpr (K == Kind::viewport) {
-      if (event != "pointerdown" && event != "pointermove") {
-        dragging = false;
-        return false;
-      }
-      if (event == "pointermove" && !dragging) return false;
-#ifdef IB_DESKTOP
-      return false; // Page type required for ModelOf. Only OnScene is mounted.
-#else
-      float a = 0, b = 0;
-      const auto s = std::string(value);
-      if (std::sscanf(s.c_str(), "%f,%f", &a, &b) != 2) return false;
-      if (event == "pointerdown") {
-        dragging = true;
-        x = a;
-        y = b;
-      }
-      pending = {Action::drag, (a - x) * 280.f / std::max(1, viewport_width()), (b - y) * .35f};
-      x = a;
-      y = b;
-      return true;
-#endif
-    }
-    return false;
+};
+
+struct Input {};
+struct Down {};
+struct Move {};
+struct Release {};
+using Event = std::variant<Input, Down, Move, Release>;
+struct Binding {
+  std::string_view name;
+  Event event;
+};
+inline constexpr std::array bindings{Binding{"input", Input{}},           Binding{"pointerdown", Down{}},
+                                     Binding{"pointermove", Move{}},      Binding{"pointerup", Release{}},
+                                     Binding{"pointercancel", Release{}}, Binding{"pointerleave", Release{}}};
+std::optional<Event> event_of(std::string_view name) {
+  auto it = std::ranges::find(bindings, name, &Binding::name);
+  if (it == bindings.end())
+    return {};
+  return it->event;
+}
+template <class T> std::optional<T> number_of(std::string_view text) {
+  if (text.empty())
+    return {};
+  T value;
+  auto end = text.data() + text.size();
+  auto [pos, err] = std::from_chars(text.data(), end, value);
+  if (err != std::errc{} || pos != end || !std::isfinite(value))
+    return {};
+  return value;
+}
+// SliderField normalizes values. Frame stepping needs an exact integer range.
+template <> struct Element<RangeSpec> : Field<RangeSpec> {
+  using Field::Field;
+  using Out = skiff::model::Types<Command>;
+  Command pending{};
+  static constexpr std::string_view tag() { return "input"; }
+  void markup(skiff::web::Markup& m) {
+    m.attr("id", spec.id);
+    m.attr("type", "range");
+    m.attr("min", std::to_string(spec.low));
+    m.attr("max", std::to_string(spec.high));
+    m.attr("aria-label", spec.label);
+    m.value(std::to_string(shown.value));
+    m.listen("input");
+  }
+  bool accept(Input, std::string_view value) {
+    auto n = number_of<int>(value);
+    if (!n)
+      return false;
+    pending = spec.change(*n);
+    return true;
+  }
+  bool accept(Down, std::string_view) { return false; }
+  bool accept(Move, std::string_view) { return false; }
+  bool accept(Release, std::string_view) { return false; }
+  bool onDom(skiff::web::Part, std::string_view name, std::string_view value) {
+    auto event = event_of(name);
+    return event && std::visit([&](auto e) { return accept(e, value); }, *event);
   }
   Command onPress() const { return pending; }
 };
-template <Kind K> struct Leaf {
-  Spec spec;
-  auto on(OnPage) const { return Element<K>(spec); }
+struct Position {
+  float x, y;
+};
+std::optional<Position> position_of(std::string_view s) {
+  auto comma = s.find(',');
+  if (comma == s.npos)
+    return {};
+  auto x = number_of<float>(s.substr(0, comma));
+  // Skiff's canvas events carry x,y,button. Pointer moves can have button -1.
+  auto tail = s.substr(comma + 1);
+  auto sep = tail.find(',');
+  if (sep == tail.npos)
+    return {};
+  auto y = number_of<float>(tail.substr(0, sep));
+  auto button = number_of<int>(tail.substr(sep + 1));
+  if (!x || !y || !button)
+    return {};
+  return Position{*x, *y};
+}
+template <> struct Element<ViewportSpec> : skiff::web::Node {
+  using Out = skiff::model::Types<Command>;
+  ViewportSpec spec;
+  Drag pending{};
+  std::optional<Position> last;
+  explicit Element(ViewportSpec s) : spec(s) {}
+  static constexpr std::string_view tag() { return "canvas"; }
+  void read(const Editor&) {}
+  void markup(skiff::web::Markup& m) {
+    m.attr("id", spec.id);
+    m.attr("width", std::to_string(width));
+    m.attr("height", std::to_string(height));
+    m.attr("aria-label", spec.label);
+    for (auto name : {"pointerdown", "pointermove", "pointerup", "pointercancel", "pointerleave"})
+      m.listen(name);
+  }
+  bool accept(Down, std::string_view text) {
+    last = position_of(text);
+    pending = {};
+    return last.has_value();
+  }
+  bool accept(Move, std::string_view text) {
 #ifdef IB_DESKTOP
-  auto on(OnScene) const { return Native<K>(spec); }
+    return false;
+#else
+    if (!last)
+      return false;
+    auto p = position_of(text);
+    if (!p)
+      return false;
+    pending = {(p->x - last->x) * 280.f / std::max(1, viewport_width()), (p->y - last->y) * .35f};
+    last = p;
+    return true;
+#endif
+  }
+  bool accept(Release, std::string_view) {
+    last.reset();
+    return false;
+  }
+  bool accept(Input, std::string_view) { return false; }
+  bool onDom(skiff::web::Part, std::string_view name, std::string_view value) {
+    auto event = event_of(name);
+    return event && std::visit([&](auto e) { return accept(e, value); }, *event);
+  }
+  Command onPress() const { return {pending}; }
+};
+template <class Spec> struct Leaf {
+  Spec spec;
+  auto on(OnPage) const { return Element<Spec>(spec); }
+#ifdef IB_DESKTOP
+  auto on(OnScene) const { return Native<Spec>(spec); }
 #endif
 };
-template <Kind K> auto item(Spec spec) {
-  return bound<Editor>(Leaf<K>{spec});
+template <class Spec> auto item(Spec spec) {
+  return bound<Editor>(Leaf<Spec>{spec});
 }
 auto edit(Command c) {
   return model::over<Editor>([c](Editor e) {
@@ -124,23 +214,23 @@ auto edit(Command c) {
   });
 }
 auto page() {
-  auto button = [](const char *id, const char *name, Action a) { return item<Kind::button>({id, name, a}); };
-  auto label = [](const char *id, const char *name, Action a = Action::none) {
-    return item<Kind::label>({id, name, a});
+  auto button = [](const char* id, const char* name, Button a) { return item(ButtonSpec{id, name, a}); };
+  auto label = [](const char* id, const char* name, Caption a = Caption::text) { return item(LabelSpec{id, name, a}); };
+  auto slider = [](const char* id, const char* name, Slider a, int lo, int hi) {
+    return item(RangeSpec{id, name, a, lo, hi});
   };
-  auto slider = [](const char *id, const char *name, Action a, int lo, int hi) {
-    return item<Kind::range>({id, name, a, lo, hi});
-  };
-  using enum Action;
+  using enum Button;
+  using enum Caption;
+  using enum Slider;
   return state<Editor>(
-      handlers(handle<Command>([](const Command &c) { return edit(c); })),
+      handlers(handle<Command>([](const Command& c) { return edit(c); })),
       column(panel(),
              row(strip(), label("brand", "INBETWEEN"), label("shot", "02   /   ELBOW FLEXION"), label("fps", "24 fps")),
-             item<Kind::viewport>({"stage", "Arm preview. Drag to orbit the camera.", drag}),
+             item(ViewportSpec{"stage", "Arm preview. Drag to orbit the camera."}),
              row(strip(), button("prev", "−1", prev), button("play", "Play", play), button("next", "+1", next),
-                 slider("frame", "Frame", time, 0, 95), label("counter", "", counter)),
+                 slider("frame", "Frame", Slider::time, 0, frames - 1), label("counter", "", counter)),
              row(strip(), label("joint", "Elbow"), slider("bend", "Elbow flexion", bend, 0, 135),
-                 label("angle", "", angleLabel), button("ink", "Outline", ink), button("bones", "Bones", bones),
+                 label("angle", "", Caption::angle), button("ink", "Outline", ink), button("bones", "Bones", bones),
                  button("wire", "Mesh", wire)),
              row(strip(), label("keys", "Keys"), button("add", "Set key", add), button("drop", "Remove", drop),
                  button("clear", "Clear all", clear), label("count", "", count)),
@@ -150,28 +240,23 @@ auto page() {
 }
 struct Hooks {
   std::optional<Editor> previous;
-  double last = 0, credit = 0;
+  PlaybackClock clock;
 #ifndef IB_DESKTOP
-  template <class M> void start(M &) { install_keyboard(); }
+  Preview preview;
+  template <class M> void start(M&) { install_keyboard(); }
 #endif
-  template <class M> void frame(M &m, double seconds) {
-    const auto &e = *m.template look<Editor>();
-    if (previous && (e.playing || e.orbit)) {
-      credit += std::clamp(seconds - last, 0., .25) * 24;
-      // Suppress rounding noise when the clock lands exactly on a frame.
-      int steps = int(credit + 1e-8);
-      credit -= steps;
-      if (steps)
-        (void)m.apply(model::over<Editor>([steps](Editor x) {
-          x.advance(steps);
-          return x;
-        }));
-    } else
-      credit = 0;
-    last = seconds;
-    const auto &now = *m.template look<Editor>();
+  template <class M> void frame(M& m, double seconds) {
+    const auto& e = *m.template look<Editor>();
+    const int steps = clock.advance(seconds, e.playing || e.orbit);
+    if (steps)
+      (void)m.apply(model::over<Editor>([steps](Editor x) {
+        x.advance(steps);
+        return x;
+      }));
+    const auto& now = *m.template look<Editor>();
 #ifndef IB_DESKTOP
-    if (!previous || *previous != now) show_pixels(pixels(now).rgba.data());
+    if (!previous || *previous != now)
+      show_pixels(preview.pixels(now).rgba.data());
 #endif
     previous = now;
   }

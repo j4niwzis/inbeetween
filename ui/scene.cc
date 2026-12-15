@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 export module inbetween.scene;
 
 import std;
@@ -18,71 +19,73 @@ inline Look strip() {
   return hbox(10, {.fillX = true, .height = 36});
 }
 
-template <Kind> struct Native;
-template <> struct Native<Kind::button> : skiff::widgets::SendButton<Command> {
-  Spec spec;
-  explicit Native(Spec s) : SendButton(s.label, Command{s.action}), spec(s) {
-    const float width = s.action == Action::prev || s.action == Action::next   ? 48
-                        : s.action == Action::add || s.action == Action::clear ? 124
-                                                                               : 96;
+template <class> struct Native;
+template <> struct Native<ButtonSpec> : skiff::widgets::SendButton<Command> {
+  ButtonSpec spec;
+  explicit Native(ButtonSpec s) : SendButton(s.label, Command{s.action}), spec(s) {
+    const float width = s.action == ib::Button::prev || s.action == ib::Button::next   ? 48
+                        : s.action == ib::Button::add || s.action == ib::Button::clear ? 124
+                                                                                       : 96;
     apply({.width = width, .height = 36});
   }
-  void read(const Editor &e) {
+  void read(const Editor& e) {
     auto v = spec.evaluate(e);
     setLabel(std::move(v.text));
-    setPrimary(v.pressed == 1 || spec.action == Action::play);
+    setPrimary(v.pressed == 1 || spec.action == ib::Button::play);
     setEnabled(!v.disabled);
   }
 };
 struct SetValue {
   using Answer = Command;
-  Spec spec;
+  RangeSpec spec;
   Command operator()(float fraction) const {
-    return {spec.action, std::round(spec.low + std::clamp(fraction, 0.f, 1.f) * (spec.high - spec.low))};
+    return spec.change(int(std::round(spec.low + std::clamp(fraction, 0.f, 1.f) * (spec.high - spec.low))));
   }
 };
-template <> struct Native<Kind::range> : skiff::widgets::SliderBar<SetValue> {
+template <> struct Native<RangeSpec> : skiff::widgets::SliderBar<SetValue> {
   using Base = skiff::widgets::SliderBar<SetValue>;
   using Out = skiff::model::Types<Command>;
-  Spec spec;
-  explicit Native(Spec s) : Base(SetValue{s}), spec(s) {
+  RangeSpec spec;
+  explicit Native(RangeSpec s) : Base(SetValue{s}), spec(s) {
     // Distribute the space left by the buttons and labels.
     apply({.width = 1, .height = 36, .relativeSize = sc::axes::kNone, .grow = sc::axes::kX});
   }
-  void read(const Editor &e) { setFraction(float(spec.evaluate(e).value - spec.low) / (spec.high - spec.low)); }
+  void read(const Editor& e) { setFraction(float(spec.evaluate(e).value - spec.low) / (spec.high - spec.low)); }
   using Base::onKey;
-  void onKey(sc::phase::target, const sc::key::down &key, sc::Reply &reply) {
+  void onKey(sc::phase::target, const sc::key::down& key, sc::Reply& reply) {
     if (key.key == sc::keys::kLeft || key.key == sc::keys::kRight) {
       follow(std::clamp(fraction() + (key.key == sc::keys::kLeft ? -1.f : 1.f) / (spec.high - spec.low), 0.f, 1.f));
       reply.handle();
     }
   }
 };
-template <> struct Native<Kind::label> : skiff::nodes::Text {
-  Spec spec;
-  explicit Native(Spec s) : skiff::nodes::Text(s.label, 16, 0xffdbe9f0u), spec(s) {}
-  void read(const Editor &e) { setText(spec.evaluate(e).text); }
+template <> struct Native<LabelSpec> : skiff::nodes::Text {
+  LabelSpec spec;
+  explicit Native(LabelSpec s) : skiff::nodes::Text(s.label, 16, 0xffdbe9f0u), spec(s) {}
+  void read(const Editor& e) { setText(spec.evaluate(e).text); }
 };
 struct ImageSource {
   skia::Sp<skia::SkImage> frame;
-  const auto *operator()() const { return &frame; }
+  const auto* operator()() const { return &frame; }
 };
-template <> struct Native<Kind::viewport> : skiff::nodes::Image<ImageSource> {
+template <> struct Native<ViewportSpec> : skiff::nodes::Image<ImageSource> {
   using Base = skiff::nodes::Image<ImageSource>;
   using Out = skiff::model::Types<Command>;
   std::optional<Editor> shown;
+  Preview preview;
 
-  Command pending{Action::none};
+  Command pending{};
   bool dragging = false;
   float x = 0, y = 0;
-  explicit Native(Spec) : Base(ImageSource{}, skiff::nodes::fit::contain{}) {
+  explicit Native(ViewportSpec) : Base(ImageSource{}, skiff::nodes::fit::contain{}) {
     apply({.fillX = true, .height = 1, .grow = sc::axes::kY, .background = 0xff202c38u});
   }
-  void read(const Editor &e) {
-    if (shown && *shown == e) return;
+  void read(const Editor& e) {
+    if (shown && *shown == e)
+      return;
     // The rasterizer reuses one scratch buffer. Keep an immutable copy
     // while Skia may still replay the previous frame on worker threads.
-    setSource(ImageSource{skia::imageFromRGBA(width, height, pixels(e).rgba.data())});
+    setSource(ImageSource{skia::imageFromRGBA(width, height, preview.pixels(e).rgba.data())});
     shown = e;
     markDamaged();
   }
@@ -99,19 +102,20 @@ template <> struct Native<Kind::viewport> : skiff::nodes::Image<ImageSource> {
     sc::pressLater(fState);
   }
   using Base::onKey;
-  void onKey(sc::phase::target, const sc::key::down &key, sc::Reply &reply) {
+  void onKey(sc::phase::target, const sc::key::down& key, sc::Reply& reply) {
     if (key.key == sc::keys::kLeft)
-      emit({Action::prev});
+      emit({ib::Button::prev});
     else if (key.key == sc::keys::kRight)
-      emit({Action::next});
+      emit({ib::Button::next});
     else if (key.key == sc::keys::kSpace) {
-      if (!key.repeat) emit({Action::play});
+      if (!key.repeat)
+        emit({ib::Button::play});
     } else
       return;
     reply.handle();
   }
   using Base::onPointer;
-  void onPointer(sc::phase::target, const sc::pointer::down &p, sc::PointerReply &r) {
+  void onPointer(sc::phase::target, const sc::pointer::down& p, sc::PointerReply& r) {
     dragging = true;
     x = p.x;
     y = p.y;
@@ -119,21 +123,22 @@ template <> struct Native<Kind::viewport> : skiff::nodes::Image<ImageSource> {
     r.requestFocus();
     r.handle();
   }
-  void onPointer(sc::phase::target, const sc::pointer::move &p, sc::PointerReply &r) {
-    if (!dragging) return;
-    emit({Action::drag, (p.x - x) * 280.f / std::max(1.f, area().width()), (p.y - y) * .35f});
+  void onPointer(sc::phase::target, const sc::pointer::move& p, sc::PointerReply& r) {
+    if (!dragging)
+      return;
+    emit({Drag{(p.x - x) * 280.f / std::max(1.f, area().width()), (p.y - y) * .35f}});
     x = p.x;
     y = p.y;
     r.handle();
   }
-  void stop(sc::PointerReply &r) {
+  void stop(sc::PointerReply& r) {
     if (dragging) {
       dragging = false;
       r.releasePointer();
       r.handle();
     }
   }
-  void onPointer(sc::phase::target, const sc::pointer::up &, sc::PointerReply &r) { stop(r); }
-  void onPointer(sc::phase::target, const sc::pointer::cancel &, sc::PointerReply &r) { stop(r); }
+  void onPointer(sc::phase::target, const sc::pointer::up&, sc::PointerReply& r) { stop(r); }
+  void onPointer(sc::phase::target, const sc::pointer::cancel&, sc::PointerReply& r) { stop(r); }
 };
 } // namespace ib

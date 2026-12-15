@@ -47,6 +47,16 @@ async function check(){
   assert.ok(ctx.getImageData(0,0,1,1).data[3]===255);
   const a=bitmap.toBuffer('image/png');
   fs.writeFileSync('build/viewport.png',a);
+  const slider=elm('frame');
+  const label=elm('counter').textContent;
+  for(const raw of ['12x','', '99999999999999999999']){
+    Object.defineProperty(slider,'value',{value:raw,configurable:true});
+    slider.dispatchEvent(new w.Event('input',{bubbles:true}));
+    delete slider.value;
+    assert.equal(elm('counter').textContent,label);
+  }
+  d.dispatchEvent(new w.KeyboardEvent('keydown',{code:'ArrowRight',ctrlKey:true,bubbles:true}));
+  assert.equal(value('frame'),24);
   input('frame',0);hit('prev');assert.equal(value('frame'),95);
   hit('next');assert.equal(value('frame'),0);
   input('bend',30);hit('add');assert.equal(elm('drop').disabled,false);
@@ -58,6 +68,13 @@ async function check(){
   hit('turn');step(130);assert.notEqual(value('yaw'),0);
   hit('home');assert.equal(value('yaw'),0);
   ptr('pointerdown',30,50);ptr('pointermove',126,80);ptr('pointerup',126,80);
+  assert.equal(value('yaw'),28);
+  ptr('pointerdown',45,35);ptr('pointercancel',45,35);ptr('pointermove',65,35);
+  assert.equal(value('yaw'),28);
+  const bad=new w.MouseEvent('pointerdown',{bubbles:true,clientX:1,clientY:2});
+  Object.defineProperty(bad,'clientY',{value:NaN});
+  elm('stage').dispatchEvent(bad);
+  ptr('pointermove',100,30);
   assert.equal(value('yaw'),28);
   input('yaw',-62);assert.equal(elm('degrees').textContent,'-62°');
   for(const id of ['bones','wire','ink']){

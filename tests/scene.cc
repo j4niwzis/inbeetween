@@ -1,5 +1,7 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 export module inbetween.test.scene;
 
+import inbetween.arm;
 import std;
 import skiff.app;
 import inbetween.editor;
@@ -9,10 +11,10 @@ import inbetween.page;
 export namespace ib {
 namespace sc = skiff::scene;
 using App = skiff::app::App<&page, Hooks>;
-template <class Window> int checkScene(Window &w) {
+template <class Window> int check_scene(Window& w) {
   skia::SkFont font;
-  auto *saved = std::exchange(skiff::paint::defaultFont(), &font);
-  auto &scene = w.window();
+  auto* saved = std::exchange(skiff::paint::defaultFont(), &font);
+  auto& scene = w.window();
   sc::InputRouter router;
   std::array layers{sc::InputRouter::Layer{scene.handle(), false}};
   router.setLayers(layers);
@@ -30,7 +32,7 @@ template <class Window> int checkScene(Window &w) {
     layout();
   };
   auto press = [&](std::string_view text) {
-    for (const auto &n : scene.semanticsTree())
+    for (const auto& n : scene.semanticsTree())
       if (n.fLabel == text && !n.fDisabled && !n.fBounds.isEmpty()) {
         click(n.fBounds);
         return true;
@@ -39,31 +41,40 @@ template <class Window> int checkScene(Window &w) {
   };
   auto run = [&] {
     layout();
-    if (!press("Play") || !state().playing || !std::isfinite(w.wake_in())) return 1;
+    if (!press("Play") || !state().playing || !std::isfinite(w.wake_in()))
+      return 1;
     const int before = state().frame;
-    App::hooks().frame(App::model(), App::hooks().last + 2. / 24.);
-    if (state().frame != wrap(before + 2)) return 2;
+    App::hooks().clock.reset(0);
+    App::hooks().frame(App::model(), 2. / 24.);
+    if (state().frame != wrap(before + 2))
+      return 2;
     router.pointer(sc::pointer::down{330, 240, 1});
     w.after_event();
     router.pointer(sc::pointer::move{350, 270});
     w.after_event();
     router.pointer(sc::pointer::up{350, 270, 1});
     w.after_event();
-    if (state().yaw == 0) return 3;
+    if (state().yaw == 0)
+      return 3;
     router.key(sc::key::down{sc::keys::kSpace});
     w.after_event();
     router.key(sc::key::up{sc::keys::kSpace});
     w.after_event();
-    if (state().playing || std::isfinite(w.wake_in())) return 4;
+    if (state().playing || std::isfinite(w.wake_in()))
+      return 4;
     int bars = 0;
-    for (const auto &n : scene.semanticsTree()) {
-      if (n.fValue.empty()) continue;
+    for (const auto& n : scene.semanticsTree()) {
+      if (n.fValue.empty())
+        continue;
       ++bars;
       click(n.fBounds);
     }
-    if (bars != 3 || state().frame != 48 || state().bend() != 68 || state().yaw != 0) return 5;
-    if (!press("Set key") || state().keys[48] != 68 || !press("Remove") || state().count()) return 6;
-    if (!press("Orbit") || !std::isfinite(w.wake_in()) || !press("Reset") || state().orbit) return 7;
+    if (bars != 3 || state().frame != 48 || state().bend() != 68 || state().yaw != 0)
+      return 5;
+    if (!press("Set key") || state().keys[48] != 68 || !press("Remove") || state().count())
+      return 6;
+    if (!press("Orbit") || !std::isfinite(w.wake_in()) || !press("Reset") || state().orbit)
+      return 7;
     return 0;
   };
   int result = run();

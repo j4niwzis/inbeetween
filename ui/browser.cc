@@ -1,6 +1,9 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+module;
 #include <emscripten.h>
 #include <emscripten/html5.h>
 #include <skiff/app.h>
+export module inbetween.browser;
 import std;
 import skiff.app;
 import inbetween.editor;
@@ -18,27 +21,38 @@ EM_JS(int, focused_widget, (), {
   return t === 'INPUT' ? 1 : t === 'BUTTON' ? 2 : 0;
 });
 // clang-format on
-extern "C" void keyboard(int code);
+
+using WebApp = skiff::app::App<&ib::page, ib::Hooks>;
+SKIFF_APP_ENTRIES(WebApp)
+
+namespace {
+struct Shortcut {
+  std::string_view name;
+  ib::Button button;
+};
+std::optional<ib::Command> shortcut_of(std::string_view name, int focus) {
+  using enum ib::Button;
+  static constexpr std::array keys{Shortcut{"Space", play}, Shortcut{"ArrowRight", next}, Shortcut{"ArrowLeft", prev}};
+  auto it = std::ranges::find(keys, name, &Shortcut::name);
+  if (it == keys.end() || focus == 1 || (focus && it->button == play))
+    return {};
+  return ib::Command{it->button};
+}
+} // namespace
 extern "C" void install_keyboard() {
+  // The Emscripten DOM API requires a C callback.
   emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, nullptr, false,
-                                  [](int, const EmscriptenKeyboardEvent *e, void *) {
-                                    if (e->altKey || e->ctrlKey || e->metaKey) return false;
-                                    const int focus = focused_widget();
-                                    if (focus == 1) return false;
-                                    if (!std::strcmp(e->code, "Space") && !focus)
-                                      keyboard(0);
-                                    else if (!std::strcmp(e->key, "ArrowRight"))
-                                      keyboard(1);
-                                    else if (!std::strcmp(e->key, "ArrowLeft"))
-                                      keyboard(-1);
-                                    else
+                                  [](int, const EmscriptenKeyboardEvent* e, void*) {
+                                    if (e->altKey || e->ctrlKey || e->metaKey)
                                       return false;
+                                    auto key = shortcut_of(e->code[0] ? e->code : e->key, focused_widget());
+                                    if (!key)
+                                      return false;
+                                    (void)WebApp::model().apply(ib::edit(*key));
+                                    WebApp::settle();
                                     return true;
                                   });
 }
-SKIFF_APP(ib::page, ib::Hooks)
-extern "C" void keyboard(int code) {
-  using enum ib::Action;
-  (void)skiff_app_t::model().apply(ib::edit({code == 0 ? play : code < 0 ? prev : next}));
-  skiff_app_t::settle();
+export int web_main(int argc, char** argv) {
+  return WebApp::run(argc, argv);
 }

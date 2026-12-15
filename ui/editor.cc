@@ -1,39 +1,28 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 export module inbetween.editor;
 
 import std;
 import inbetween.arm;
 
 export namespace ib {
-enum class Action {
-  none,
-  prev,
-  play,
-  next,
-  time,
-  bend,
-  ink,
-  bones,
-  wire,
-  add,
-  drop,
-  clear,
-  yaw,
-  turn,
-  home,
-  drag,
-  counter,
-  degrees,
-  angleLabel,
-  count
+enum class Button { prev, play, next, ink, bones, wire, add, drop, clear, turn, home };
+struct Seek {
+  int frame;
 };
+struct Bend {
+  int degrees;
+};
+struct Yaw {
+  int degrees;
+};
+struct Drag {
+  float yaw, pitch;
+};
+// Skiff routes a bare variant by alternative. The editor handles one event type.
 struct Command {
-  Action action;
-  float x = 0, y = 0;
+  std::variant<Button, Seek, Bend, Yaw, Drag> action;
 };
-constexpr int wrap(int f) {
-  return (f % frames + frames) % frames;
-}
-inline float wrapYaw(float y) {
+inline float wrap_yaw(float y) {
   return y - 360.f * std::floor((y + 180.f) / 360.f);
 }
 
@@ -43,19 +32,22 @@ struct Editor {
   bool playing = false, orbit = false;
   std::optional<int> preview;
   std::array<std::optional<int>, frames> keys{};
-  bool operator==(const Editor &) const = default;
+  bool operator==(const Editor&) const = default;
   int count() const {
     return int(std::ranges::count_if(keys, [](auto v) { return v.has_value(); }));
   }
   float bend() const {
-    if (preview) return float(*preview);
-    if (keys[frame]) return float(*keys[frame]);
-    int l = 1, r = 1;
-    while (l < frames && !keys[wrap(frame - l)])
-      ++l;
-    if (l == frames) return angle(frame);
-    while (!keys[wrap(frame + r)])
-      ++r;
+    if (preview)
+      return float(*preview);
+    if (keys[frame])
+      return float(*keys[frame]);
+    auto distance = [&](int direction) {
+      auto offsets = std::views::iota(1, frames);
+      return *std::ranges::find_if(offsets, [&](int n) { return keys[wrap(frame + direction * n)].has_value(); });
+    };
+    if (!count())
+      return angle(frame);
+    const int l = distance(-1), r = distance(1);
     const float u = float(l) / float(l + r);
     const int a = *keys[wrap(frame - l)], b = *keys[wrap(frame + r)];
     return a + (b - a) * u * u * (3 - 2 * u);
@@ -66,67 +58,69 @@ struct Editor {
     preview.reset();
   }
   void advance(int steps) {
-    if (playing) frame = wrap(frame + steps);
-    if (orbit) yaw = wrapYaw(yaw + steps * 1.875f);
+    if (playing)
+      frame = wrap(frame + steps);
+    if (orbit)
+      yaw = wrap_yaw(yaw + steps * 1.875f);
   }
-  void apply(Command c) {
-    switch (c.action) {
-    case Action::prev:
+  void apply(const Command& command) {
+    std::visit([this](auto op) { apply(op); }, command.action);
+  }
+  void apply(Seek to) { seek(to.frame); }
+  void apply(Bend bend) {
+    playing = false;
+    preview = std::clamp(bend.degrees, 0, 135);
+  }
+  void apply(Yaw angle) {
+    orbit = false;
+    yaw = angle.degrees;
+  }
+  void apply(Drag delta) {
+    orbit = false;
+    yaw = wrap_yaw(yaw + delta.yaw);
+    pitch = std::clamp(pitch + delta.pitch, -65.f, 65.f);
+  }
+  void apply(Button button) {
+    switch (button) {
+    case Button::prev:
       seek(frame - 1);
       break;
-    case Action::next:
+    case Button::next:
       seek(frame + 1);
       break;
-    case Action::play:
+    case Button::play:
       playing = !playing;
-      if (playing) preview.reset();
+      if (playing)
+        preview.reset();
       break;
-    case Action::time:
-      seek(int(c.x));
-      break;
-    case Action::bend:
-      playing = false;
-      preview = std::clamp(int(c.x), 0, 135);
-      break;
-    case Action::ink:
+    case Button::ink:
       mask ^= 1;
       break;
-    case Action::bones:
+    case Button::bones:
       mask ^= 2;
       break;
-    case Action::wire:
+    case Button::wire:
       mask ^= 4;
       break;
-    case Action::add:
+    case Button::add:
       keys[frame] = int(std::round(bend()));
       seek(frame);
       break;
-    case Action::drop:
+    case Button::drop:
       keys[frame].reset();
       seek(frame);
       break;
-    case Action::clear:
+    case Button::clear:
       keys = {};
       seek(frame);
       break;
-    case Action::yaw:
-      orbit = false;
-      yaw = c.x;
-      break;
-    case Action::turn:
+    case Button::turn:
       orbit = !orbit;
       break;
-    case Action::home:
+    case Button::home:
       orbit = false;
       yaw = 0;
       pitch = 8;
-      break;
-    case Action::drag:
-      orbit = false;
-      yaw = wrapYaw(yaw + c.x);
-      pitch = std::clamp(pitch + c.y, -65.f, 65.f);
-      break;
-    default:
       break;
     }
   }

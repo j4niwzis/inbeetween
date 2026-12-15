@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+export module inbetween.desktop;
+
 import std;
 import skiff.app.window;
 import skiff.platform.window;
@@ -15,15 +18,14 @@ struct Window : skiff::app::window::Program<App> {
   Clock::time_point epoch = Clock::now();
   double now() const { return std::chrono::duration<double>(Clock::now() - epoch).count(); }
   bool running() const {
-    const auto &e = *App::model().look<Editor>();
+    const auto& e = *App::model().look<Editor>();
     return e.playing || e.orbit;
   }
   void after_event() {
     const bool active = running();
     Base::after_event();
     if (active != running()) {
-      App::hooks().last = now();
-      App::hooks().credit = 0;
+      App::hooks().clock.reset(now());
     }
   }
   void before_frame() {
@@ -31,22 +33,48 @@ struct Window : skiff::app::window::Program<App> {
     Base::before_frame();
   }
   double wake_in() const {
-    if (!running()) return std::numeric_limits<double>::infinity();
-    auto &h = App::hooks();
-    return std::max(0., 1000. * ((1. - h.credit) / 24. - (now() - h.last)));
+    if (!running())
+      return std::numeric_limits<double>::infinity();
+    auto& h = App::hooks();
+    return h.clock.delay_ms(now());
   }
 };
-} // namespace ib
 
-int main(int argc, char **argv) {
-  ib::App::begin();
-  ib::Window window;
-  if (argc == 2 && std::string_view(argv[1]) == "--check-scene") return ib::checkScene(window);
+struct CheckScene {};
+struct OpenWindow {
+  const char* fonts;
+};
+using Launch = std::variant<OpenWindow, CheckScene>;
+Launch launch_of(int argc, char** argv) {
+  struct Entry {
+    std::string_view flag;
+    Launch action;
+  };
+  static constexpr std::array flags{Entry{"--check-scene", CheckScene{}}};
+  if (argc == 2) {
+    auto it = std::ranges::find(flags, std::string_view(argv[1]), &Entry::flag);
+    if (it != flags.end())
+      return it->action;
+  }
+  return OpenWindow{argc > 1 ? argv[1] : nullptr};
+}
+int run(Window& window, CheckScene) {
+  return check_scene(window);
+}
+int run(Window& window, OpenWindow open) {
   skiff::platform::window::options how;
   how.title = "Inbetween 02";
   how.width = 1024;
   how.height = 850;
-  if (argc > 1) how.fonts = argv[1];
+  if (open.fonts)
+    how.fonts = open.fonts;
   const skiff::platform::events::kinds events;
   return skiff::platform::window::run(window, how, events);
 }
+export int desktop_main(int argc, char** argv) {
+  auto launch = launch_of(argc, argv);
+  App::begin();
+  Window window;
+  return std::visit([&](auto mode) { return run(window, mode); }, launch);
+}
+} // namespace ib
