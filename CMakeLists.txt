@@ -39,7 +39,7 @@ target_sources(arm PRIVATE src/projection.cc src/contraction.cc)
 target_link_libraries(arm PRIVATE Eigen3::Eigen)
 target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/math.cc src/timeline.cc src/simulation.cc src/checkpoint.cc src/history.cc src/time.cc
-  src/topology.cc src/binding.cc src/ring_surface.cc src/distance.cc src/collision.cc
+  src/topology.cc src/binding.cc src/ring_surface.cc src/distance.cc src/collision.cc src/exchange.cc
   src/geometry.cc src/skeleton.cc src/garment.cc src/bake.cc src/archive.cc
   src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
   src/raster.cc src/tensor.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
@@ -50,6 +50,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_options(inbetween PRIVATE -fconstexpr-steps=100000000)
 endif()
 enable_testing()
+add_executable(exchange_test tests/exchange.cc)
+target_link_libraries(exchange_test PRIVATE arm)
+add_test(NAME exchange COMMAND exchange_test)
 add_executable(collision_test tests/collision.cc)
 target_link_libraries(collision_test PRIVATE arm)
 add_test(NAME collision COMMAND collision_test)
