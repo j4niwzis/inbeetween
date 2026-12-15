@@ -2,6 +2,8 @@
 
 Inbetween is a C++26 animation editor built with Skiff. The current example is a 96-frame elbow flexion study at 24 fps. The desktop and WebAssembly front ends share the editor model and a CPU rasterizer.
 
+See the [character animation architecture](docs/animation.md) for the design and verification plan. [Roadmap #25](https://github.com/j4niwzis/inbeetween/issues/25) tracks the work and its dependencies.
+
 ## Try the editor
 
 1. Drag in the viewport to orbit the arm. **Reset** restores the camera without changing the pose.
