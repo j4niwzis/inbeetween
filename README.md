@@ -29,7 +29,7 @@ Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Us
 ```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test topology_test collision_test exchange_test constraints_test differentiation_test atlas_test human_test tissue_test actuation_test motion_test profile_test -j 2
+cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test topology_test collision_test exchange_test constraints_test differentiation_test atlas_test human_test tissue_test actuation_test motion_test profile_test upper_body_test -j 2
 ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
@@ -202,6 +202,7 @@ The first command dispatches independent sampling requests to four workers. Each
 ## Geometry
 
 The [character profile](docs/profile.md) fits one rig across fixed cameras and verifies the neck attachment. Run `profile_test` with synthetic observations and surface rings.
+The [upper body](docs/upper_body.md) adds two neck pivots, independent shoulders and a collar clearance gauge. Run `upper_body_test`.
 
 The [reach study](docs/motion.md) compares planted, premature and load-shifted heel rises. Run `motion_test` for the boundary, support and replay checks.
 
@@ -241,6 +242,7 @@ The [differentiation guide](docs/differentiation.md) covers parameter directions
 | `inbetween.tissue` | Tetrahedral muscle, tendon routing, compliant outer layer, skin sampling and replay |
 | `inbetween.articulation` | Rigid sockets, coupled axes, bounded poses, support and point IK |
 | `inbetween.profile` | Calibrated landmarks, bounded profile fitting, reversible edits and neck skinning |
+| `inbetween.upper_body` | Continuous upper torso, distributed neck pitch and collar gauge |
 | `inbetween.human` | Bilateral control rig from segment lengths and synthetic motion laws |
 | `inbetween.atlas` | Rigid landmark registration and local attachment coordinates for changing leg proportions |
 | `inbetween.topology` | Typed indices, asset frames, immutable rest geometry and independent poses |

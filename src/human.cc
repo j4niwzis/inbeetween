@@ -32,17 +32,24 @@ struct Limb {
   Body clavicle, scapula, upper, ulna, radius, hand;
   std::array<Digit, 5> digits;
 };
+struct Cervical {
+  double lower_share{};
+};
 struct Human {
   Hierarchy rig;
   Dimensions dimensions;
   Control tilt, bend, twist;
   Body pelvis, spine;
   Limb left, right;
-  Body head;
+  Body neck, head;
   Control nod, turn_head, lean;
   Rigid socket() const {
     return Rigid{{dimensions.socket_forward, .77 * dimensions.torso + dimensions.socket_height, 0}};
   }
+  Rigid lower_socket() const {
+    return Rigid{{.24 * dimensions.socket_forward, .77 * dimensions.torso + .36 * dimensions.socket_height, 0}};
+  }
+  Rigid upper_socket() const { return lower_socket().inverse() * socket(); }
   // Place the whole hierarchy from a single prescribed support, preserving all relative joint transforms.
   Frames supported(Pose q, const Limb& leg, Rigid flat, Support mode, Angle lift = {}, Rigid free_pose = {}) const {
     if (mode != Support::free)
@@ -53,7 +60,9 @@ struct Human {
   }
   Sole sole() const { return {{-.25 * dimensions.foot_length, -.06, 0}, {.52 * dimensions.foot_length, -.06, 0}}; }
 };
-inline Human human(Dimensions d) {
+inline Human human(Dimensions d, Cervical bend = {}) {
+  if (!(bend.lower_share >= 0 && bend.lower_share <= 1))
+    throw std::invalid_argument("Invalid cervical split");
   for (double size : {d.leg.femur, d.leg.tibia, d.hip_width, d.torso, d.upper_arm, d.forearm, d.foot_length,
                       d.shoulder_width(), d.socket_height})
     if (!(size > 0) || !std::isfinite(size))
@@ -129,7 +138,10 @@ inline Human human(Dimensions d) {
   h.nod = range(-.88, .88);
   h.turn_head = range(-1.35, 1.35);
   h.lean = range(-.62, .62);
-  h.head = r.attach(h.spine, {h.socket(), {}, {{h.nod, z}, {h.turn_head, y}, {h.lean, x}}});
+  // Split pitch before turning the head. The two rotations sum to the requested pitch.
+  h.neck = r.attach(h.spine, {h.lower_socket(), {}, {{h.nod, z, poly({bend.lower_share, 0})}}});
+  h.head = r.attach(
+      h.neck, {h.upper_socket(), {}, {{h.nod, z, poly({1 - bend.lower_share, 0})}, {h.turn_head, y}, {h.lean, x}}});
   return h;
 }
 } // namespace ib::rig

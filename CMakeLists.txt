@@ -40,7 +40,7 @@ target_link_libraries(arm PRIVATE Eigen3::Eigen)
 target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/math.cc src/timeline.cc src/simulation.cc src/checkpoint.cc src/history.cc src/time.cc
   src/topology.cc src/atlas.cc src/binding.cc src/ring_surface.cc src/distance.cc src/collision.cc src/exchange.cc src/constraints.cc
-  src/articulation.cc src/human.cc src/profile.cc src/tissue.cc src/actuation.cc src/motion.cc src/reach.cc
+  src/articulation.cc src/human.cc src/profile.cc src/upper_body.cc src/tissue.cc src/actuation.cc src/motion.cc src/reach.cc
   src/geometry.cc src/skeleton.cc src/garment.cc src/bake.cc src/archive.cc
   src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
   src/raster.cc src/tensor.cc src/differentiation.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
@@ -63,6 +63,9 @@ add_test(NAME exchange COMMAND exchange_test)
 add_executable(collision_test tests/collision.cc)
 target_link_libraries(collision_test PRIVATE arm)
 add_test(NAME collision COMMAND collision_test)
+add_executable(upper_body_test tests/upper_body.cc)
+target_link_libraries(upper_body_test PRIVATE arm)
+add_test(NAME upper_body COMMAND upper_body_test)
 add_executable(profile_test tests/profile.cc)
 target_link_libraries(profile_test PRIVATE arm)
 add_test(NAME profile COMMAND profile_test)
