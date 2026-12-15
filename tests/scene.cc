@@ -54,7 +54,7 @@ template <class Window> int check_scene(Window& w) {
     w.after_event();
     router.pointer(sc::pointer::up{350, 270, 1});
     w.after_event();
-    if (state().yaw == 0)
+    if (state().camera.yaw == 0)
       return 3;
     router.key(sc::key::down{sc::keys::kSpace});
     w.after_event();
@@ -69,12 +69,16 @@ template <class Window> int check_scene(Window& w) {
       ++bars;
       click(n.fBounds);
     }
-    if (bars != 3 || state().frame != 48 || state().bend() != 68 || state().yaw != 0)
+    if (bars != 4 || state().frame != 48 || state().bend() != 68 || state().camera.yaw != 0)
       return 5;
-    if (!press("Set key") || state().keys[48] != 68 || !press("Remove") || state().count())
+    if (!press("Elbow") || !press("Set key") || state().elbow.sample(48) != 68 || !press("Remove") || state().count())
       return 6;
     if (!press("Orbit") || !std::isfinite(w.wake_in()) || !press("Reset") || state().orbit)
       return 7;
+    if (!press("360° loop") || state().views.count() != 4 || !press("Next key") || state().frame != 72 ||
+        state().camera.yaw != 90 || !press("Linear") || state().curve() != Curve::hold || !press("Clear track") ||
+        state().views.count())
+      return 8;
     return 0;
   };
   int result = run();

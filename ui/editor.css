@@ -16,9 +16,9 @@ button:hover{background:#37465b}
 button:disabled{opacity:.42;cursor:default}
 button[aria-pressed=true],#play{background:var(--teal);color:#15252a;border-color:transparent}
 #play{min-width:80px}
-#joint,#view,#keys{width:64px;color:var(--dim)}
+#joint,#view,#keys,#key{width:64px;color:var(--dim)}
 #count{flex:1;color:var(--accent);font:13px monospace}
-#angle,#degrees,#counter{font:15px monospace;color:var(--teal);min-width:53px}
+#angle,#degrees,#elevation,#counter{font:15px monospace;color:var(--teal);min-width:53px}
 #counter{min-width:88px;text-align:right}
 input{cursor:pointer;accent-color:var(--teal);min-width:80px;flex:1;height:24px;margin:0}
 #frame{accent-color:var(--accent)}
@@ -28,7 +28,12 @@ input{cursor:pointer;accent-color:var(--teal);min-width:80px;flex:1;height:24px;
 #skiff .skiff-stack .skiff-stack{gap:6px!important}
 button{font-size:13px;padding:5px 9px}
 #frame{order:10;min-width:100%}#counter{margin-left:auto}#play{min-width:64px}
-#bend,#yaw{min-width:calc(100% - 135px)}
-#count{min-width:100%}#joint,#view,#keys{width:56px}
+#bend,#yaw,#pitch{min-width:calc(100% - 135px)}
+#count{min-width:100%}#joint,#view,#keys,#key{width:56px}
 #skiff .skiff-stack .skiff-stack{justify-content:center}
 }
+#tilt,#outgoing{color:var(--dim)}
+#tilt{min-width:40px}
+#curve{min-width:85px}
+#outgoing{margin-left:10px}
+@media(max-width:620px){#tilt{width:56px}#outgoing{margin-left:0}}

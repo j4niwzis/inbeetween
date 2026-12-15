@@ -4,12 +4,15 @@ Inbetween is a C++26 animation editor built with Skiff. The current example is a
 
 ## Try the editor
 
-1. Drag in the viewport to orbit the arm. **Reset** restores the camera without changing the pose.
-2. Pause, choose a frame, adjust **Elbow** and select **Set key**. Set a different angle on a second frame.
-3. Press **Play** to see a smooth loop through both poses. **Remove** deletes the current key. **Clear all** restores the sample motion.
-4. Toggle **Bones**, **Mesh** and **Outline** to inspect the geometry. **Orbit** runs even when playback is paused.
+For a four-second camera move, drag the viewport to the starting angle, click **360° loop**, then **Play**. The editor places four linear camera keys a quarter turn apart. This preset is only available on an empty camera track.
 
-Click the viewport to give it keyboard focus. Space toggles playback. The left and right arrow keys step through frames. Keys are currently held in memory and disappear when you close the editor.
+1. Pause and move the frame slider. Drag the viewport or adjust **Yaw** and **Pitch** to select the camera track. Moving **Elbow** selects the joint track. The two track buttons also select a track without changing the pose.
+2. Click **Set key** to record the selected track. Changing an angle previews the edit until you seek or play. **Replace** updates a key and keeps its outgoing curve.
+3. At a key, click the button beside **To next key** to cycle between **Smooth** (ease in and out), **Linear** (constant rate) and **Hold** (jump at the next key). The last key connects back to the first. Yaw follows the shortest arc, including across ±180°. Use intermediate keys to author a longer turn.
+4. Diamonds above the timeline mark elbow keys. Squares below it mark camera keys. **Prev key** and **Next key** wrap within the selected track. **Remove** and **Clear track** affect only that track.
+5. **Orbit** is a temporary inspection mode. **Reset** sets the view to yaw 0° and pitch 8°. Neither command overwrites keys. Seeking or restarting playback restores the keyed camera. With no camera keys the current view stays free. With no elbow keys the default flexion loop plays.
+
+Click the viewport for keyboard control. Space toggles playback and arrows step one frame. **Bones**, **Mesh** and **Outline** toggle overlays. Keys are session-local and disappear when you close the editor. The CLI still exports the original sample.
 
 ## Build
 

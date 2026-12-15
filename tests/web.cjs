@@ -38,7 +38,7 @@ async function check(){
   await Promise.race([ready,new Promise((_,no)=>stop=setTimeout(()=>no(Error('No skiff-settled event')),6000))]);
   clearTimeout(stop);
   console.log('mounted',d.querySelectorAll('button').length,'buttons',elm('counter')?.textContent);
-  assert.equal(d.querySelectorAll('input[type=range]').length,3);
+  assert.equal(d.querySelectorAll('input[type=range]').length,4);
   assert.equal(d.documentElement.lang,'en');
   assert.equal(elm('play').textContent,'Play');
   assert.equal(elm('add').textContent,'Set key');
@@ -88,7 +88,7 @@ async function check(){
   for(let i=0;i<96;i++)step(1000/24);
   assert.equal(value('frame'),0);
   hit('play');step();assert.equal(value('frame'),0);
-  assert.equal(d.querySelectorAll('button').length,11);
+  assert.equal(d.querySelectorAll('button').length,17);
   assert.equal(elm('skiff').querySelectorAll('canvas').length,1);
   assert.ok(d.querySelector('#skiff style').textContent.includes('.skiff-avatar>img'));
   const checkNodes = [...d.querySelectorAll('#skiff [id]')];
@@ -98,6 +98,44 @@ async function check(){
     const v=elm(name).getAttribute('aria-pressed');hit(name);
     assert.notEqual(elm(name).getAttribute('aria-pressed'),v);
   }
+  // Editing one channel must not remove pending changes on the other.
+  input('frame',0);input('bend',30);input('yaw',170);input('pitch',-24);
+  assert.equal(elm('view-track').getAttribute('aria-pressed'),'true');
+  hit('add');hit('joint-track');hit('add');
+  input('frame',48);input('bend',110);hit('add');
+  input('yaw',-170);input('pitch',24);hit('add');
+  assert.equal(elm('loop').disabled,true);
+  assert.equal(elm('curve').textContent,'Smooth');
+  hit('earlier');assert.equal(value('frame'),0);
+  hit('later');assert.equal(value('frame'),48);
+  hit('later');assert.equal(value('frame'),0);
+  input('frame',12);assert.equal(value('yaw'),173);
+  assert.equal(value('bend'),43);assert.equal(value('pitch'),-17);
+  input('frame',24);assert.equal(Math.abs(value('yaw')),180);assert.equal(value('pitch'),0);
+  input('frame',72);assert.equal(Math.abs(value('yaw')),180);
+  input('frame',0);hit('curve');assert.equal(elm('curve').textContent,'Linear');
+  input('frame',12);assert.equal(value('yaw'),175);assert.equal(value('pitch'),-12);
+  hit('earlier');hit('curve');assert.equal(elm('curve').textContent,'Hold');
+  input('frame',47);assert.equal(value('yaw'),170);assert.equal(value('pitch'),-24);
+  input('frame',48);assert.equal(value('yaw'),-170);
+  input('yaw',60);input('frame',48);assert.equal(value('yaw'),-170);
+  hit('earlier');input('pitch',-10);hit('add');assert.equal(elm('curve').textContent,'Hold');
+  hit('drop');assert.equal(value('yaw'),-170);assert.equal(value('pitch'),24);
+  hit('clear');assert.equal(elm('loop').disabled,false);
+  input('frame',24);assert.equal(value('bend'),70);
+  hit('joint-track');hit('clear');hit('home');input('frame',0);hit('loop');
+  assert.equal(elm('curve').textContent,'Linear');
+  for(const [f,yaw] of [[24,90],[48,-180],[72,-90],[95,-4],[0,0]]) {
+    input('frame',f);assert.equal(value('yaw'),yaw);
+  }
+  hit('turn');step(130);assert.notEqual(value('yaw'),0);
+  hit('play');assert.equal(value('yaw'),0);
+  assert.equal(elm('turn').getAttribute('aria-pressed'),'false');
+  for(let i=1;i<=96;i++){
+    step(1000/24);assert.equal(value('frame'),i%96);
+    assert.ok(Math.abs(value('yaw')-((i*3.75+180)%360-180))<=.5);
+  }
+  hit('play');hit('clear');
   assert.deepEqual(events,[]);
   console.log('Skiff DOM, model, input, keys, drag, playback and canvas OK');
 }

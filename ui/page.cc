@@ -17,7 +17,8 @@ extern "C" int viewport_width();
 export namespace ib {
 using namespace skiff::ui;
 #ifndef IB_DESKTOP
-inline constexpr auto hint = "Drag to orbit. Press Space to play or pause and the arrow keys to step through frames.";
+inline constexpr auto hint =
+    "Drag to orbit · Space to play · Arrows to step · Diamonds mark elbow keys, squares mark camera keys.";
 inline Look panel() {
   return vbox(14);
 }
@@ -232,10 +233,16 @@ auto page() {
              row(strip(), label("joint", "Elbow"), slider("bend", "Elbow flexion", bend, 0, 135),
                  label("angle", "", Caption::angle), button("ink", "Outline", ink), button("bones", "Bones", bones),
                  button("wire", "Mesh", wire)),
-             row(strip(), label("keys", "Keys"), button("add", "Set key", add), button("drop", "Remove", drop),
-                 button("clear", "Clear all", clear), label("count", "", count)),
-             row(strip(), label("view", "Camera"), slider("yaw", "Camera yaw", yaw, -180, 180),
-                 label("degrees", "", degrees), button("turn", "Orbit", turn), button("home", "Reset", home)),
+             row(strip(), label("view", "Yaw"), slider("yaw", "Camera yaw", yaw, -180, 180),
+                 label("degrees", "", degrees), label("tilt", "Pitch"), slider("pitch", "Camera pitch", pitch, -65, 65),
+                 label("elevation", "", elevation), button("turn", "Orbit", turn), button("home", "Reset", home),
+                 button("loop", "360° loop", orbit_keys)),
+             row(strip(), label("keys", "Track"), button("joint-track", "Elbow", joint_track),
+                 button("view-track", "Camera", view_track), button("earlier", "Prev key", earlier),
+                 button("later", "Next key", later), label("count", "", count)),
+             row(strip(), label("key", "Key"), button("add", "Set key", add), button("drop", "Remove", drop),
+                 button("clear", "Clear track", clear), label("outgoing", "To next key"),
+                 button("curve", "Curve", curve)),
              Text(hint)));
 }
 struct Hooks {
