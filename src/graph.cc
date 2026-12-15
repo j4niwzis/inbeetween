@@ -40,8 +40,9 @@ template <auto Id, auto& Fn> struct Node {
 namespace graph {
 enum class Error { none, duplicate_writer, missing_input, type_mismatch, cycle };
 
-template <std::size_t N> struct Schedule {
+template <std::size_t N, std::size_t Sources> struct Schedule {
   std::array<std::size_t, N> order{};
+  std::array<std::array<bool, Sources + N>, N> edges{};
   Error status = Error::none;
 };
 
@@ -73,12 +74,12 @@ template <class... Source, class... Op> struct Plan<Inputs<Source...>, Op...> {
       ((row[slot<In>] = true), ...);
   }
   static consteval auto compile() {
-    Schedule<count> result;
+    Schedule<count, sources> result;
     if (!unique(Inputs<Source..., typename Op::Output...>{})) {
       result.status = Error::duplicate_writer;
       return result;
     }
-    std::array<std::array<bool, sources + count>, count> edges{};
+    auto& edges = result.edges;
     std::size_t row = 0;
     (connect(typename Op::Dependencies{}, edges[row++], result.status), ...);
     if (result.status != Error::none)

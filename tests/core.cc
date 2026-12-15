@@ -76,7 +76,8 @@ void projection() {
   check(target->projected.empty());
 }
 void cameras() {
-  Renderer<> x, y;
+  Renderer<> x;
+  Renderer<> y{ArmPipeline<NoOverlay>(2)};
   const auto& original = x.render({17, 45}, {12, 8}, {});
   auto pixels = original.rgba | std::ranges::to<std::vector>();
   const auto& other = y.render({17, 45}, {-91, 8}, {});
@@ -91,7 +92,9 @@ void cameras() {
   check(x.graph.revision<Arm::surface>() == 1 && x.graph.revision<Arm::camera>() == 2 &&
         x.graph.revision<Arm::image>() == 3);
   for (int i : std::views::iota(0, frames)) {
-    x.render({i, angle(i)}, {0, 8}, {});
+    const auto& serial = x.render({i, angle(i)}, {0, 8}, {});
+    const auto& parallel = y.render({i, angle(i)}, {0, 8}, {});
+    check(serial.rgba == parallel.rgba);
     auto& p = x.graph.get<Arm::pose>();
     auto len = [](Vec3 v) { return std::sqrt(dot(v, v)); };
     check(std::abs(len(p.shoulder - p.elbow) - 280) < 0.001f && std::abs(len(p.wrist - p.elbow) - 250) < 0.001f);

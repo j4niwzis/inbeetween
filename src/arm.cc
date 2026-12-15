@@ -7,7 +7,7 @@ export import inbetween.skeleton;
 export import inbetween.time;
 export import inbetween.raster;
 import inbetween.garment;
-export import inbetween.graph;
+export import inbetween.frame;
 import inbetween.math;
 import inbetween.bend;
 
@@ -44,10 +44,10 @@ void draw(Target& out, From<Arm::camera, Camera> camera, From<Arm::surface, Mesh
 } // namespace sample
 
 template <class Overlay = NoOverlay>
-using ArmPipeline = Pipeline<
+using ArmPipeline = FrameGraph<
     Inputs<From<Arm::motion, Motion>, From<Arm::view, View>, From<Arm::layers, Display>, From<Arm::overlay, Overlay>>,
-    Node<Arm::image, sample::draw<Overlay>>, Node<Arm::camera, sample::focus>, Node<Arm::surface, sample::deform>,
-    Node<Arm::pose, sample::animate>>;
+    Node<Arm::image, sample::draw<Overlay>>, Store<Node<Arm::camera, sample::focus>, Lifetime::retain>,
+    Store<Node<Arm::surface, sample::deform>, Lifetime::retain>, Node<Arm::pose, sample::animate>>;
 
 template <class Overlay = NoOverlay> struct Renderer {
   ArmPipeline<Overlay> graph;

@@ -61,6 +61,8 @@ Arguments are the zero-based frame number, bend, yaw, pitch in degrees and the d
 
 ## Evaluation
 
+[Frame planning and snapshots](docs/frame.md) describes the executor used by the sample, its cache policies, the block update API and the native benchmark. The editor runs the graph on one thread by default. Independent tasks can use a persistent worker team in native builds.
+
 The sample declares each operation once. Its parameters specify the inputs. For example, two clips can have the same pose type and still have distinct identities.
 
 ```cpp
@@ -109,6 +111,8 @@ To profile the [small consumer](tools/bench/tensor.cc), compile it with the modu
 | --- | --- |
 | `inbetween.tensor` | Typed axes, broadcasting and tensor contractions |
 | `inbetween.expression`, `inbetween.bend` | Constant folding, dead code removal and the default bend expression |
+| `inbetween.snapshot` | Versioned inputs, transactional edits and shared blocks |
+| `inbetween.frame`, `inbetween.lifetime`, `inbetween.workers` | Incremental scheduling, typed slot reuse and worker dispatch |
 | `inbetween.graph` | Typed input ports, dependency checks and cached evaluation |
 | `inbetween.math`, `inbetween.time` | Vector operations and the playback clock |
 | `inbetween.geometry`, `inbetween.skeleton` | Mesh construction and the two-bone sample chain |
