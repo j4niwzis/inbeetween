@@ -38,7 +38,7 @@ add_library(arm STATIC)
 target_sources(arm PRIVATE src/projection.cc src/contraction.cc)
 target_link_libraries(arm PRIVATE Eigen3::Eigen)
 target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
-  src/math.cc src/timeline.cc src/time.cc src/geometry.cc src/skeleton.cc src/garment.cc
+  src/math.cc src/timeline.cc src/simulation.cc src/time.cc src/geometry.cc src/skeleton.cc src/garment.cc
   src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
   src/raster.cc src/tensor.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
 add_executable(inbetween)
@@ -48,6 +48,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_options(inbetween PRIVATE -fconstexpr-steps=100000000)
 endif()
 enable_testing()
+add_executable(simulation_test tests/simulation.cc)
+target_link_libraries(simulation_test PRIVATE arm)
+add_test(NAME simulation COMMAND simulation_test)
 add_executable(timeline_test tests/timeline.cc)
 target_link_libraries(timeline_test PRIVATE arm)
 add_test(NAME timeline COMMAND timeline_test)

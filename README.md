@@ -27,7 +27,7 @@ Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Us
 ```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-cmake --build build/desktop --target inbetween render core_test expression_test timeline_test frame_test tensor_test arena_test -j 2
+cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test frame_test tensor_test arena_test -j 2
 ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
@@ -142,6 +142,32 @@ The example loop has 96 authored samples at 24 Hz. Its duration stays four secon
 
 Use `Exact<fn>::sample(t)` for a pure evaluator. A `Recording<T>` takes increasing `Timed<T>` keys. Select `Hold{}` or `Interpolate<linear>{}` and specify `Outside::reject` or `Outside::clamp` at each lookup. `Interpolate<degrees>` follows the shortest arc for a scalar angle. The old value holds up to a cut and the new key wins at the cut. For a stateful driver, mapping the time of a recording preserves the original integration. Mapping the input before integration changes its effect over time. See [timeline tests](tests/timeline.cc).
 
+### Fixed-step groups
+
+```cpp
+import inbetween.simulation;
+using namespace ib;
+
+enum class Id { origin, probe };
+double move(Step step, Previous<Id::origin, double>) {
+  return step.time.seconds.value();
+}
+double track(Step step, Previous<Id::probe, double> prior, Held<Id::origin, double> target) {
+  return prior.value + step.seconds_per_step.value() * (target.value - prior.value);
+}
+
+void run() {
+  Simulation sim(Group<Id::probe, track>{Rate(360), 0.},
+                 Group<Id::origin, move>{Rate(120), 0.});
+  auto snapshot = sim.advance_to(frame_time({22}, Rate(22)));
+  auto position = snapshot.get().get<Id::probe>();
+}
+```
+
+All groups start with their specified value at zero. Each request runs all events up to and including the target. The returned state carries the last event time. `Previous` is the group's own prior value. `Held` supplies the latest upstream value and its actual timestamp. On a shared boundary the existing compile-time graph orders producers before consumers. An unresolved cycle fails compilation. An exact driver or an interpolated recording can be sampled inside the update function.
+
+Updates are serialized. Readers may keep an immutable snapshot across updates. All groups due at one instant publish together or none do. Earlier successful instants stay published on failure. Keep callbacks free of external side effects and use value semantics or immutable shared blocks for large states. Each instant currently copies the state tuple into a draft. The scheduler advances forward only. Checkpoint restore and reverse simulation lookup belong to [#28](https://github.com/j4niwzis/inbeetween/issues/28). The [moving anchor test](tests/simulation.cc) runs independently from the editor sample.
+
 ## Source layout
 
 | Module | Responsibility |
@@ -151,6 +177,7 @@ Use `Exact<fn>::sample(t)` for a pure evaluator. A `Recording<T>` takes increasi
 | `inbetween.snapshot` | Versioned inputs, transactional edits and shared blocks |
 | `inbetween.frame`, `inbetween.lifetime`, `inbetween.arena`, `inbetween.workers` | Incremental scheduling, aligned output storage, cache selection and worker dispatch |
 | `inbetween.graph` | Typed input ports, dependency checks and cached evaluation |
+| `inbetween.simulation` | Independent fixed steps and atomic publication of simultaneous updates |
 | `inbetween.timeline` | Exact sample times, rate conversion, local maps and recorded tracks |
 | `inbetween.math`, `inbetween.time` | Vector operations, sample phase and the presentation clock |
 | `inbetween.geometry`, `inbetween.skeleton` | Mesh construction and the two-bone sample chain |
