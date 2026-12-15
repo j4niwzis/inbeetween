@@ -29,7 +29,7 @@ Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Us
 ```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test -j 2
+cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test topology_test -j 2
 ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
@@ -199,10 +199,17 @@ The first command dispatches independent sampling requests to four workers. Each
 
 **Current scope.** One fixed mesh uses vertex and face indices as stable identities. Slots must keep their meaning across all samples. The on-disk face table is shared. In memory each sample owns a mesh. Files and decoded mesh arrays are each capped at 256 MiB. Temporary buffers, events and simultaneous copies add to peak memory. See [the roadmap](https://github.com/j4niwzis/inbeetween/issues/25) for streaming, automatic provenance and multi-object playback.
 
+## Geometry
+
+The [geometry guide](docs/geometry.md) describes the simulation mesh, coordinate conversions, deformation and force transfer. It includes a two-resolution memory benchmark. Run `topology_test` to exercise the bindings and all 96 poses of the original sleeve.
+
 ## Source layout
 
 | Module | Responsibility |
 | --- | --- |
+| `inbetween.topology` | Typed indices, asset frames, immutable rest geometry and independent poses |
+| `inbetween.binding` | Surface and volume attachments with reciprocal load transfer |
+| `inbetween.ring_surface` | Conversion of the procedural quad sample to a triangle proxy |
 | `inbetween.tensor` | Typed axes, broadcasting and tensor contractions |
 | `inbetween.expression`, `inbetween.bend` | Constant folding, dead code removal and the default bend expression |
 | `inbetween.snapshot` | Versioned inputs, transactional edits and shared blocks |

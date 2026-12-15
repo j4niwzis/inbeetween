@@ -39,6 +39,7 @@ target_sources(arm PRIVATE src/projection.cc src/contraction.cc)
 target_link_libraries(arm PRIVATE Eigen3::Eigen)
 target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/math.cc src/timeline.cc src/simulation.cc src/checkpoint.cc src/history.cc src/time.cc
+  src/topology.cc src/binding.cc src/ring_surface.cc
   src/geometry.cc src/skeleton.cc src/garment.cc src/bake.cc src/archive.cc
   src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
   src/raster.cc src/tensor.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
@@ -49,6 +50,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_options(inbetween PRIVATE -fconstexpr-steps=100000000)
 endif()
 enable_testing()
+add_executable(topology_test tests/topology.cc)
+target_link_libraries(topology_test PRIVATE arm)
+add_test(NAME topology COMMAND topology_test)
 add_library(bake_study STATIC)
 target_sources(bake_study PUBLIC FILE_SET CXX_MODULES FILES src/bake_study.cc)
 target_link_libraries(bake_study PUBLIC arm)
@@ -74,7 +78,9 @@ add_test(NAME tensor COMMAND tensor_test)
 if(EMSCRIPTEN)
   target_compile_definitions(arm PUBLIC IB_SINGLE_THREAD=1)
   # The sleeve fixture uses the same stack-resident ring grids as the editor.
-  target_link_options(bake_test PRIVATE -sSTACK_SIZE=4194304 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432)
+  foreach(fixture IN ITEMS bake_test topology_test)
+    target_link_options(${fixture} PRIVATE -sSTACK_SIZE=4194304 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432)
+  endforeach()
   option(INBETWEEN_WASM_SIMD "Enable WebAssembly SIMD for projection and tensor products" ON)
   if(INBETWEEN_WASM_SIMD)
     # The web preset uses -O1. Enable SLP in the Eigen kernels.
@@ -109,6 +115,8 @@ else()
   target_link_libraries(arena_test PRIVATE arm)
   add_test(NAME arena COMMAND arena_test)
   set_tests_properties(arena PROPERTIES TIMEOUT 30)
+  add_executable(topology_bench EXCLUDE_FROM_ALL tools/bench/topology.cc)
+  target_link_libraries(topology_bench PRIVATE arm)
   add_executable(fusion_bench EXCLUDE_FROM_ALL tools/bench/fusion.cc)
   target_link_libraries(fusion_bench PRIVATE arm)
   add_executable(frame_bench EXCLUDE_FROM_ALL tools/bench/frame.cc)
