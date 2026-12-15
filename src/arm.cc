@@ -9,14 +9,15 @@ export import inbetween.raster;
 import inbetween.garment;
 export import inbetween.graph;
 import inbetween.math;
+import inbetween.bend;
 
 export namespace ib {
 float bend_at(float t) {
   return 8 + 121 * ease((t - .05f) / .38f) - 121 * ease((t - .52f) / .45f);
 }
 
-float angle(int frame) {
-  return bend_at(phase(frame));
+float angle(int frame, float strength = 1.f) {
+  return bend::evaluate(frame, strength);
 }
 
 // These identifiers belong to the sample. The graph itself knows nothing about arms.

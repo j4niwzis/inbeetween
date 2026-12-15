@@ -22,7 +22,7 @@ Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Us
 ```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-cmake --build build/desktop --target inbetween render core_test -j 2
+cmake --build build/desktop --target inbetween render core_test expression_test -j 2
 ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
@@ -68,10 +68,15 @@ SamplePose blend(From<A, SamplePose> a, From<B, SamplePose> b, From<W, float> we
 
 See [the core test](tests/core.cc) for a complete example. A node either returns a value or writes into its first argument to reuse an output buffer. The compiler checks writers, types and cycles. Each renderer owns one pipeline. A camera move updates projection and pixels while keeping the previous mesh. The frame reference stays valid until the renderer changes its output or is destroyed. Two renderers currently compute separate meshes.
 
+The default bend now comes from a [compile-time expression](src/bend.cc). Its runtime
+inputs are frame and strength. See [the benchmark](tools/bench/README.md) for the
+builder API, performance comparison and limitations.
+
 ## Source layout
 
 | Module | Responsibility |
 | --- | --- |
+| `inbetween.expression`, `inbetween.bend` | Constant folding, dead code removal and the default bend expression |
 | `inbetween.graph` | Typed input ports, dependency checks and cached evaluation |
 | `inbetween.math`, `inbetween.time` | Vector operations and the playback clock |
 | `inbetween.geometry`, `inbetween.skeleton` | Mesh construction and the two-bone sample chain |

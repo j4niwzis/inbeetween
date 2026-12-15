@@ -9,7 +9,7 @@ inline constexpr float pi = std::numbers::pi_v<float>, rad = pi / 180;
 constexpr float sat(float x) {
   return std::clamp(x, 0.f, 1.f);
 }
-float ease(float x) {
+constexpr float ease(float x) {
   x = sat(x);
   return x * x * (3 - 2 * x);
 }
