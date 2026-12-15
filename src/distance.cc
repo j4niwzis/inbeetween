@@ -201,6 +201,31 @@ struct Search {
 };
 } // namespace ib::collision::detail
 export namespace ib::collision {
+struct Capsule {
+  Vector start, end;
+  double radius;
+};
+// The segment has one nonzero edge in each direction. The feature search
+// already handles zero-length edges and skips faces of zero area.
+inline Distance distance(const Triangle& a, const Capsule& b) {
+  detail::validate(a);
+  if (!finite(b.start) || !finite(b.end) || !(b.radius > 0) || !std::isfinite(b.radius))
+    throw std::invalid_argument("Invalid capsule");
+  Triangle axis{b.start, b.end, b.end};
+  detail::Closest c;
+  c.project(a, axis, false);
+  c.project(axis, a, true);
+  c.edges(a, axis);
+  auto len = std::sqrt(c.squared);
+  if (!std::isfinite(len))
+    throw Unresolved("Invalid capsule distance");
+  auto n = detail::area(a);
+  auto normal = len > 1.e-14 ? (c.a.point - c.b.point) * (1 / len) : n * (1 / norm(n));
+  c.b.weights[1] += c.b.weights[2];
+  c.b.weights[2] = 0;
+  c.b.point = c.b.point + normal * b.radius;
+  return {c.a, c.b, normal, len - b.radius};
+}
 inline Distance distance(const Triangle& a, const Triangle& b, double clearance = 0) {
   Policy{clearance}.validate();
   return detail::sample(a, b, clearance);

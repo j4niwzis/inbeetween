@@ -40,7 +40,7 @@ target_link_libraries(arm PRIVATE Eigen3::Eigen)
 target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/math.cc src/timeline.cc src/simulation.cc src/checkpoint.cc src/history.cc src/time.cc
   src/topology.cc src/atlas.cc src/binding.cc src/ring_surface.cc src/distance.cc src/collision.cc src/exchange.cc src/constraints.cc
-  src/articulation.cc src/human.cc
+  src/articulation.cc src/human.cc src/tissue.cc
   src/geometry.cc src/skeleton.cc src/garment.cc src/bake.cc src/archive.cc
   src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
   src/raster.cc src/tensor.cc src/differentiation.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
@@ -63,6 +63,9 @@ add_test(NAME exchange COMMAND exchange_test)
 add_executable(collision_test tests/collision.cc)
 target_link_libraries(collision_test PRIVATE arm)
 add_test(NAME collision COMMAND collision_test)
+add_executable(tissue_test tests/tissue.cc)
+target_link_libraries(tissue_test PRIVATE arm)
+add_test(NAME tissue COMMAND tissue_test)
 add_executable(human_test tests/human.cc)
 target_link_libraries(human_test PRIVATE arm)
 add_test(NAME human COMMAND human_test)
@@ -97,7 +100,7 @@ add_test(NAME tensor COMMAND tensor_test)
 if(EMSCRIPTEN)
   target_compile_definitions(arm PUBLIC IB_SINGLE_THREAD=1)
   # The sleeve fixture uses the same stack-resident ring grids as the editor.
-  foreach(fixture IN ITEMS bake_test topology_test collision_test)
+  foreach(fixture IN ITEMS tissue_test bake_test topology_test collision_test)
     target_link_options(${fixture} PRIVATE -sSTACK_SIZE=4194304 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432)
   endforeach()
   option(INBETWEEN_WASM_SIMD "Enable WebAssembly SIMD for projection and tensor products" ON)
@@ -134,6 +137,8 @@ else()
   target_link_libraries(arena_test PRIVATE arm)
   add_test(NAME arena COMMAND arena_test)
   set_tests_properties(arena PROPERTIES TIMEOUT 30)
+  add_executable(tissue_bench EXCLUDE_FROM_ALL tools/bench/tissue.cc)
+  target_link_libraries(tissue_bench PRIVATE arm)
   add_executable(rig_sweep EXCLUDE_FROM_ALL tools/rig/sweep.cc)
   target_link_libraries(rig_sweep PRIVATE arm)
   add_executable(rig_reference EXCLUDE_FROM_ALL tools/rig/reference.cc)
