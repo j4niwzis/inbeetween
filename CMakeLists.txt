@@ -42,7 +42,7 @@ target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/topology.cc src/binding.cc src/ring_surface.cc src/distance.cc src/collision.cc src/exchange.cc src/constraints.cc
   src/geometry.cc src/skeleton.cc src/garment.cc src/bake.cc src/archive.cc
   src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
-  src/raster.cc src/tensor.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
+  src/raster.cc src/tensor.cc src/differentiation.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
 add_executable(inbetween)
 target_link_libraries(inbetween PRIVATE arm)
 target_sources(inbetween PRIVATE FILE_SET CXX_MODULES FILES ui/editor.cc ui/controls.cc ui/page.cc)
@@ -50,6 +50,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_options(inbetween PRIVATE -fconstexpr-steps=100000000)
 endif()
 enable_testing()
+add_executable(differentiation_test tests/differentiation.cc)
+target_link_libraries(differentiation_test PRIVATE arm)
+add_test(NAME differentiation COMMAND differentiation_test)
 add_executable(constraints_test tests/constraints.cc)
 target_link_libraries(constraints_test PRIVATE arm)
 add_test(NAME constraints COMMAND constraints_test)

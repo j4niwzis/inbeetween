@@ -29,7 +29,7 @@ Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Us
 ```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test topology_test collision_test exchange_test constraints_test -j 2
+cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test topology_test collision_test exchange_test constraints_test differentiation_test -j 2
 ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
@@ -211,6 +211,10 @@ The [solver exchange guide](docs/exchange.md) shows how to combine independent s
 
 See [pose priorities and friction](docs/constraints.md) for a two-link example, exact contact intervals and conflict reports. Run `constraints_test` to check the geometric solution and the friction response. These fixtures run separately from the editor.
 
+## Differentiation
+
+The [differentiation guide](docs/differentiation.md) covers parameter directions, transposed derivatives, mapped time and user operations. Run `differentiation_test` for the two-link wrist fit, named contractions, finite differences and memory checks.
+
 ## Source layout
 
 | Module | Responsibility |
@@ -222,6 +226,7 @@ See [pose priorities and friction](docs/constraints.md) for a two-link example, 
 | `inbetween.topology` | Typed indices, asset frames, immutable rest geometry and independent poses |
 | `inbetween.binding` | Surface and volume attachments with reciprocal load transfer |
 | `inbetween.ring_surface` | Conversion of the procedural quad sample to a triangle proxy |
+| `inbetween.differentiation` | Tensor derivative recording, directional and adjoint products, time and event handling |
 | `inbetween.tensor` | Typed axes, broadcasting and tensor contractions |
 | `inbetween.expression`, `inbetween.bend` | Constant folding, dead code removal and the default bend expression |
 | `inbetween.snapshot` | Versioned inputs, transactional edits and shared blocks |
