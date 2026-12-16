@@ -142,7 +142,9 @@ extern "C" void draw_trousers(int w, int h, unsigned char* rgb, float* depth, co
         double exposure = p.shade * a + q.shade * b + r.shade * c;
         double lit = ramp(.47, .52, light) * ramp(.42, .49, exposure);
         double base = ramp(-.25, -.16, light) * ramp(.09, .18, exposure);
-        double crease = 0, pen = 0;
+        double crease = 0, pen = 0, glint = 0;
+        double row = idx[4] * a + idx[6] * b + idx[8] * c;
+        double side = idx[5] * a + idx[7] * b + idx[9] * c;
         for (int j = 10; j < 37; j += 9) {
           auto t = idx + j;
           if (t[0] == 0 && t[1] == 0 && t[2] == 0 && t[3] == 0)
@@ -155,14 +157,33 @@ extern "C" void draw_trousers(int w, int h, unsigned char* rgb, float* depth, co
             continue;
           double edge = ramp(0, .22, extent) * visibility;
           double line = std::abs(v);
+          glint = std::max(glint, edge * bell((v + .19) * 10) * ramp(.12, .64, extent));
           pen = std::max(pen, edge * (1 - ramp(.043, .112, line)));
           crease = std::max(crease, edge * ramp(-.05, .05, v) * (1 - ramp(.44 * extent, .44 * extent + .05, v)));
         }
         double t = (1 - .76 * crease) * (base * .31 + .69 * lit);
         double rim = (p.rim * a + q.rim * b + r.rim * c) * .04;
+        // The tailored finish belongs to the staged pattern. Legacy face
+        // records use (1,0) for all three corners.
+        bool tailored = idx[4] != 1 || idx[6] != 1 || idx[8] != 1;
+        if (tailored) {
+          double roll = ramp(-.52, .78, light) * ramp(.08, .74, exposure);
+          double seam = ramp(7, 11, row) * bell(side * 99);
+          double hem = bell((row - 34.54) * 20);
+          double shine = ramp(7, 11, row) * bell((side - .026) * 70);
+          t = .61 * t + .28 * roll * (1 - .81 * crease) + .11 * ramp(.75, .91, light);
+          t += (.25 * glint + .12 * shine + .15 * rim) * (.38 + .62 * roll);
+          t -= .15 * (1 - exposure);
+          t = std::clamp(t, 0., 1.);
+          pen = std::max(pen, .74 * std::max(seam, hem));
+        }
         for (int ch = 0; ch < 3; ++ch) {
           constexpr double ink[] = {10, 17, 29}, dark[] = {23, 39, 58}, blue[] = {60, 88, 113};
           double tone = std::lerp(dark[ch], blue[ch], t + rim);
+          if (tailored) {
+            constexpr double low[] = {13, 19, 34}, high[] = {52, 72, 96};
+            tone = std::lerp(low[ch], high[ch], t + rim);
+          }
           rgb[3 * k + ch] = static_cast<unsigned char>(std::lerp(tone, ink[ch], pen * .96));
         }
       }

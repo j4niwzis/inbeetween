@@ -47,21 +47,29 @@ def setup(p, w, tr):
     return loops
 
 
-def solve(a, frame, side, bones, p, w, ms):
+def solve(a, frame, side, bones, p, w, ms, action=None):
     P = lambda i: a[i, :, 3] * 1e3
     R = lambda i: a[i, :, :3] * 1e3
     j = 7 + 4 * side
     k = 241 + 27 * side
-    W, (hand, ax) = choose(a, frame, side, only=True)
+    pick = action.choose if action else choose
+    W, (hand, ax) = pick(a, frame, side, only=True)
     B = R(207)
     S0 = ms[j - 1] @ np.r_[bones[j], 1]
     S = S0 + 0.32 * (P(k) - S0)
     # The shoulder girdle follows a reaching hand. Keep the two links rigid.
     L1, L2 = 310.0, 278.0
     S += unit(W - S) * max(0.0, np.linalg.norm(W - S) - (L1 + L2 - 3))
+    C = ms[j - 1] @ np.r_[bones[j - 1], 1]
+    pre = S
+    lift = action.lift(a, frame, side) if action else None
+    if lift is not None:
+        S = C + lift @ (pre - C)
     d = np.linalg.norm(W - S)
     u = unit(W - S)
     pole = P(k + 1) - P(k) - 0.5 * (W - P(k))
+    if action:
+        pole = action.pole(a, frame, side, pole)
     pole = unit(pole - u * (pole @ u))
     t = (L1**2 - L2**2 + d * d) / (2 * d)
     E = S + u * t + pole * np.sqrt(max(0, L1**2 - t * t))
@@ -74,10 +82,11 @@ def solve(a, frame, side, bones, p, w, ms):
         ms[b, :, :3] = F
         ms[b, :, 3] = T - F @ bones[b]
     ms[j + 2] = ms[j + 1]
-    C = ms[j - 1] @ np.r_[bones[j - 1], 1]
-    ms[j - 1, :, :3] += np.outer(S - S0, unit(bones[j] - bones[j - 1])) / np.linalg.norm(
+    ms[j - 1, :, :3] += np.outer(pre - S0, unit(bones[j] - bones[j - 1])) / np.linalg.norm(
         bones[j] - bones[j - 1]
     )
+    if lift is not None:
+        ms[j - 1, :, :3] = lift @ ms[j - 1, :, :3]
     ms[j - 1, :, 3] = C - ms[j - 1, :, :3] @ bones[j - 1]
     # Rotate sections around the hinge; avoid blending opposed sleeve rotations.
     ids = np.where((w[:, j : j + 3].sum(1) > 0.79) & (p[:, 2] < 164) & (p[:, 2] > -20))[0]

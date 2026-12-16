@@ -34,3 +34,18 @@ The original asset bundle remains compatible. At load time the renderer removes 
 The hand is a connected surface from each wrist to its five fingertips. Nails and joint accents use intrinsic finger coordinates. The jacket is locally refined twice. Its modelled folds use rest-space paths, current surface normals and an elbow-dependent relief amplitude. These are art-directed folds, with no collision or friction solve in this shot.
 
 The audit checks edge winding and wrist openings, then tests both pupil centers against visible eye-region IDs for every distinct exposure at 640 × 360. Hair deliberately covering an eye in a new shot would require updating this shot-specific check.
+
+## S04 full figure
+
+The orthographic review uses the same rig.deform, hand surface, eye sockets, shoulder relief, stroke anchors and ink.cpp as S05. Squat supplies the action, neck and wrist controls. Only cloth reaches the renderer on stdin. The original actor legs are omitted. The lower body and footwear come from the live sewn stream. The S04 gaze and lid follow the descent independently of S05's gesture timing.
+
+In addition to the S05 assets, place the S04 rig.npy local action in assets/s04.npy (72 × 323 × 3 × 4) and the upper.bin triangle table from the same actor in assets/upper.bin (10 float32 fields per triangle). The latter selects the upper suit by triangle IDs. Build ink.so as above, including the project_depth function. At the repository root run
+
+```sh
+python3 -B tools/s05/check_squat.py
+bash tools/s05/sewn_review.sh OUT SEWN_EXECUTABLE FOOTWEAR_TXT MORPH_SO SURFACE_LIMIT_SO
+```
+
+The two native libraries are built from tools/bench/sewn_morph.cc and tools/bench/surface_limit.cc. The review produces a 22 fps dual view, stills, the physical solver log and per-frame intersection counts. The upper count includes sleeves, hands and torso. It only measures their contact with the trousers. For a single input pair of body and cloth surfaces, use sewn_shot.py with --frame K. Input comes in the same binary format as sewn --stream.
+
+The rows of examples/sewn/standing.fold, half.fold and squat.fold correspond by index. Preserve the sign of each relief. Each knee moves its guides between 42°, 96° and 153°. The silhouette adjustment and hem support have separate strengths. No per-frame vertex motion is stored. The static stroke anchors come from the two close-up views, so the back of the hair and jacket have fewer marks.

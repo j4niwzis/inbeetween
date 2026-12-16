@@ -64,7 +64,12 @@ def smoothstep(t):
 def render(f):
     if not 541 <= f <= 738:
         raise ValueError("Frame outside p09/p10")
-    a = act[f - 541]
+    return deform(f, act[f - 541])
+
+
+def deform(f, a, action=None):
+    """Same rest topology and material coordinates across shots."""
+
     P = lambda i: a[i, :, 3] * 1e3
     R = lambda i: a[i, :, :3] * 1e3
     ms = np.empty((22, 3, 4))
@@ -84,15 +89,18 @@ def render(f):
     for j in [0, 1, 2, 3, 6, 10]:
         obj(j, P(207), R(207) @ np.diag([1.76, 1.58, 1.55]), [0, -15, -45])
     h = P(1) + R(1) @ [0, 0, 0]
-    a0 = np.deg2rad(5 if f <= 604 else 0)
+    a0 = np.deg2rad(action.pitch if action else (5 if f <= 604 else 0))
     c, s = np.cos(a0), np.sin(a0)
     rot = R(1) @ np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
-    obj(5, h, rot @ np.diag([1.48, 1.47, 1.51]), [0, -21, 397])
-    pos = P(207) + R(207) @ [0, 0, 495]
-    limb(4, 5, pos, h + R(1) @ [0, 10, -103], R(207), 1.57)
+    if action:
+        action.neck(ms, rot, bones, R(207), obj)
+    else:
+        obj(5, h, rot @ np.diag([1.48, 1.47, 1.51]), [0, -21, 397])
+        pos = P(207) + R(207) @ [0, 0, 495]
+        limb(4, 5, pos, h + R(1) @ [0, 10, -103], R(207), 1.57)
     hh = []
     for side in [0, 1]:
-        hh.append(solve(a, f, side, bones, p, w, ms))
+        hh.append(solve(a, f, side, bones, p, w, ms, action))
         j = 7 + 4 * side
         k = 241 + 27 * side
         j += 7
@@ -147,6 +155,8 @@ def render(f):
         tone.append(tag)
         pts = np.vstack((pts, v))
     TT = np.vstack(outtr)
+    if action:
+        action.hem(pts, p, w, a)
     raw_n = len(pts)
     jacket = jacket_for(raw_n)
     pts, TT = jacket.skin(pts, TT, hh)

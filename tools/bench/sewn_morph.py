@@ -57,6 +57,10 @@ def evaluate(fun, uv, guides, joints, start=72., end=153., strength=1.):
         raise ValueError("Zero length leg segment")
     a, b = unit(bones.reshape(-1, 3)).reshape(2, 2, 3).transpose(1, 0, 2)
     angles = np.degrees(np.arccos(np.clip(np.sum(a * b, axis=1), -1, 1)))
+    return _sample(fun, uv, guides, angles, start, end, strength)
+
+
+def _sample(fun, uv, guides, angles, start, end, strength):
     out = np.empty((len(uv), 3))
     if fun(len(uv), uv.ctypes.data, len(guides), guides.ctypes.data, angles.ctypes.data,
            start, end, strength, out.ctypes.data):
@@ -218,3 +222,68 @@ def render_morph(path, kernel, style, raw_faces, layers, joints, guides, prepare
         raise ValueError("Expected per-vertex visibility")
     result[2] = x, n, f, light, ridges, field
     return result
+
+
+def graded_folds(fun, uv, stages, joints, strength=1.):
+    """Move the same fold across a panel, independently for each knee.
+
+    The light/dark accents have their own exposure. Do not fade the entire
+    drawing to zero when the collision-limited adjustment is at rest.
+    """
+    stages = np.asarray(stages, dtype="d")
+    if stages.ndim != 3 or stages.shape[0] != 3 or stages.shape[2] != 7:
+        raise ValueError("Expected matched standing, half and deep fold guides")
+    if not np.isfinite(stages).all() or not (stages[:,:,5] > 0).all():
+        raise ValueError("Bad fold guide")
+    if not np.all(np.sign(stages[:,:,6]) == np.sign(stages[0,:,6])):
+        raise ValueError("Ridges and valleys must keep their orientation")
+    # Use the same angle convention as the native displacement kernel.
+    joints = np.asarray(joints, dtype="d")
+    if joints.shape != (2,3,3) or not np.isfinite(joints).all():
+        raise ValueError("Expected two hip, knee and ankle triplets")
+    uv = np.ascontiguousarray(uv, dtype="d")
+    if uv.ndim != 2 or uv.shape[1] != 4 or not np.isfinite(uv).all():
+        raise ValueError("Invalid panel coordinates")
+    bones = np.diff(joints, axis=1).reshape(-1,3)
+    if (np.linalg.norm(bones, axis=1)<1.e-8).any():
+        raise ValueError("Zero length leg segment")
+    bones = unit(bones).reshape(2,2,3)
+    bend = np.degrees(np.arccos(np.clip(np.sum(bones[:,0]*bones[:,1], axis=1), -1, 1)))
+    def ease(t):
+        t = np.clip(t, 0., 1.)
+        return t*t*(3.-2.*t)
+
+    surface = np.empty((len(uv),3))
+    ink = np.empty_like(surface)
+    cuff = np.empty_like(surface)
+    guides = []
+    for side, angle in enumerate(bend):
+        mask = (uv[:,0] > 0) == side
+        mid = ease((angle-42.)/54.)
+        deep = ease((angle-96.)/57.)
+        pattern = (1.-mid)*stages[0] + (mid-deep)*stages[1] + deep*stages[2]
+        guides.append(pattern)
+        # Unit envelope for a resting leg too. Real flexion controls the
+        # corresponding guide positions, relief and hem response instead.
+        if not mask.any():
+            continue
+        base = _sample(fun,uv[mask],np.ascontiguousarray(pattern),np.ones(2),0.,1.,strength)
+        ink[mask] = base
+        surface[mask] = base
+        surface[mask,0] *= .31 + .69*ease((angle-54.)/99.)
+        cuff[mask] = base
+        cuff[mask,0] *= .16 + .84*ease((angle-55.)/98.)
+    return surface, cuff, ink, guides
+
+
+def shade_pair(path, op, layers, chart, ink, patterns):
+    out = shade(path, op, layers, chart, ink, patterns[0])
+    other = shade(path, op, layers, chart, ink, patterns[1])
+    faces = out[2][2]
+    right = chart[faces[:, :3].astype(int), 0].mean(1) > 0
+    faces[right] = other[2][2][right]
+    # Carry the material-space side seam and hem in unused UV fields.
+    points = chart[faces[:, :3].astype(int)]
+    faces[:, 4:10:2] = points[:, :, 1]
+    faces[:, 5:10:2] = points[:, :, 3]
+    return out

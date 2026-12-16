@@ -89,6 +89,10 @@ extern "C" void raster(int w, int h, int nt, Vert* v, V* rest, Tri* tt, byte_t* 
         o.face = i;
         o.u = t.U[0] * a0 + t.U[2] * s + t.U[4] * u;
         o.v = 1 - t.U[1] * a0 - t.U[3] * s - t.U[5] * u;
+        if (mat == 5) {
+          o.id = 11; // footwear, no skin UV or rest vertex required
+          continue;
+        }
         if (mat == 4) {
           o.id = o.tag >= 2.7 ? 8 : 7;
           continue;
@@ -205,6 +209,11 @@ extern "C" void paint(int w, int h, G* g, byte_t* rgb, const float* pupils, floa
       if (id == 10) {
         c = mix({14, 9, 19}, {50, 28, 40}, sat(.37f + l * .41f));
         line *= .28f;
+      } else if (id == 11) {
+        float b = 13 + 14 * smooth(.05, .13, l) + 14 * smooth(.50, .58, l)
+                      + 17 * smooth(.82, .92, l) + 7 * rim;
+        c = {b, b+7, b+20};
+        line = max(line, .6f * crease);
       } else if (face) {
         float X = abs(q.x), Z = q.z;
         float socket = bell((X - 25) * .056f) * bell((Z - 396) * .076f) * smooth(8, 28, q.y);
@@ -352,6 +361,29 @@ extern "C" void draw(int w, int h, Vert* v, G* g, byte_t* rgb, int n, Point* p) 
         u[0] += (a.col.x - u[0]) * alpha;
         u[1] += (a.col.y - u[1]) * alpha;
         u[2] += (a.col.z - u[2]) * alpha;
+      }
+  }
+}
+
+// Orthographic visibility for the sewn garment, using the same actor as the beauty pass.
+extern "C" void project_depth(int size, float* buffer, const V* v, const Tri* faces, int count) {
+  for (int i = 0; i < count; ++i) {
+    auto t = faces[i];
+    V p = v[int(t.i)], q = v[int(t.j)], r = v[int(t.k)];
+    V a = q - p, b = r - p;
+    float d = a.x * b.y - a.y * b.x;
+    if (abs(d) < 1.e-7f)
+      continue;
+    int x0 = max(0, int(min({p.x, q.x, r.x}))), x1 = min(size - 1, int(max({p.x, q.x, r.x})));
+    int y0 = max(0, int(min({p.y, q.y, r.y}))), y1 = min(size - 1, int(max({p.y, q.y, r.y})));
+    for (int y = y0; y <= y1; ++y)
+      for (int x = x0; x <= x1; ++x) {
+        float dx = x + .5f - p.x, dy = y + .5f - p.y;
+        float u = (dx * b.y - dy * b.x) / d, z = (dy * a.x - dx * a.y) / d;
+        if (min({u, z, 1-u-z}) >= -.00001f) {
+          auto& depth = buffer[y * size + x];
+          depth = max(depth, p.z + a.z * u + b.z * z);
+        }
       }
   }
 }

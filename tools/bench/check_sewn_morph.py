@@ -57,3 +57,30 @@ np.testing.assert_allclose(move, cuff_target(rim_x + lift[:, 0], rim, pose + lif
 np.testing.assert_allclose(cuff_target(rim_x, rim, pose, on, amount=0), 0)
 np.testing.assert_allclose(cuff_target(rim_x, rim, pose, 0 * on), 0)
 print("Independent ankle lifts and disabled cuff OK")
+
+# The staged pattern must not lose all relief on a straight leg or at the
+# former 72-degree trigger. Each leg addresses its own panel coordinates.
+from pathlib import Path
+from sewn_morph import graded_folds, shade_pair
+
+pattern = Path(__file__).resolve().parents[2] / "examples/sewn"
+stages = np.stack([np.loadtxt(pattern / (f + ".fold")) for f in ("standing","half","squat")])
+surface, cuff, ink, guides = graded_folds(fun, uv, stages, [straight, bent])
+np.testing.assert_allclose(guides[0], stages[0])
+np.testing.assert_allclose(guides[1], stages[2])
+np.testing.assert_allclose(ink[:2,0], [1.,1.])
+assert 0 < cuff[0,0] < surface[0,0] < 1 and surface[1,0] == 1
+assert not ink[2].any()
+for angle in (42,72,96,153):
+    a,b = np.radians([angle-.001,angle+.001])
+    legs = [[[0,0,1],[0,0,0],[0,np.sin(t),-np.cos(t)]] for t in (a,b)]
+    g = graded_folds(fun, uv, stages, legs)
+    np.testing.assert_allclose(g[3][0],g[3][1],atol=.0005)
+    assert np.all(g[2][:2,0] == 1)
+for mat in graded_folds(fun,uv,stages,[straight,bent],strength=0)[:3]:
+    assert not mat.any()
+faces_before = faces.copy()
+output = shade_pair(sys.argv[1], eye(4), [None,None,layer], uv, ink, guides)
+np.testing.assert_array_equal(faces,faces_before)
+np.testing.assert_allclose(output[2][2][0,4:10:2], uv[:3,1])
+print("Standing, half, deep, independent leg timing, continuous guides and seam UV OK")
