@@ -28,6 +28,7 @@ struct Surface {
 struct Style {
   double strength = 1, cuff_radius = .079, cuff_lift = .010, cuff_strength = .26;
   double clearance = .00065;
+  bool operator==(const Style&) const = default;
 };
 struct Drawing {
   Surface cloth;

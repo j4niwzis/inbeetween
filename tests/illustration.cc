@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import std;
-import inbetween.illustration;
+import inbetween.direction;
 
 namespace {
 using namespace ib::illustration;
@@ -43,6 +43,92 @@ Surface panels() {
   }
   return s;
 }
+namespace shot_test {
+using namespace ib::direction;
+struct Actor {};
+struct Pants {};
+struct Wide {};
+struct Front {};
+inline constexpr auto shot = scene(character<Actor>(animation(7, 8, 22), eyelids(7, 8, .1, .2),
+                                                    garment<Pants>(simulation(132), folds({.cuff_strength = 0}))),
+                                   camera<Wide>(Degrees{47}), camera<Front>(Degrees{92}));
+inline constexpr auto plan = compile<shot>();
+inline constexpr auto single = select<Front>(shot);
+inline constexpr auto pan = scene(shot.subject, camera<Wide>(orbit(7, 11, Degrees{-10}, Degrees{170})));
+static_assert(compile<pan>().camera_at<Wide>(6).azimuth == -10);
+static_assert(compile<pan>().camera_at<Wide>(9).azimuth == 80);
+static_assert(compile<pan>().camera_at<Wide>(12).azimuth == 170);
+static_assert(compile<single>().views == 1 && single.view<Front>().azimuth == 92);
+static_assert(plan.views == 2 && plan.eyelid.folded == 2 && plan.eyelid.live == 1);
+static_assert(ib::expr::Executor<plan.eyelid>::run({7}) == .1);
+static_assert(ib::expr::Executor<plan.eyelid>::run({8}) == .2);
+
+struct Feed {
+  int& reads;
+  Fit data;
+  Fit read(int) {
+    ++reads;
+    return data;
+  }
+};
+Take actor() {
+  Take take{};
+  take.first = 7;
+  take.track.resize(2);
+  for (auto& action : take.track) {
+    Transform identity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
+    action.world = action.trunk = action.joints[0] = action.joints[5] = identity;
+  }
+  auto& m = take.model;
+  m.bind = {{-100, 0, 1100}, {100, 0, 1100}, {0, 0, 1500}};
+  m.weights.resize(3);
+  for (auto& row : m.weights)
+    row[0] = 1;
+  for (auto& hand : m.hands)
+    hand.resize(40);
+  auto size = 3 + 2 * (40 + 17 * 36);
+  m.rest.resize(size);
+  m.tone.resize(size);
+  m.flutes.resize(size);
+  m.triangles.push_back({0, 1, 2, 5, {}});
+  return take;
+}
+void exercise(const Surface& raw, const Surface& obstacle, const Legs& legs, const Patterns& guides) {
+  int reads = 0;
+  auto player = plan.bind(actor(), Feed{reads, {{obstacle, raw, {}}, legs}}, guides);
+  static_assert(plan.layout<Feed>().level.size() == 8);
+  using Solo = decltype(compile<single>().bind(actor(), std::declval<Feed>(), guides));
+  static_assert(Solo::layout.level.size() == 7);
+  check(reads == 0);
+  rejected([&] { player.evaluate(6); });
+  player.evaluate(7);
+  auto first = player.pixels<Wide>();
+  check(first != player.pixels<Front>());
+  player.evaluate(7);
+  check(player.revision<Image<Wide>{}>() == 1 && reads == 1);
+  player.camera<Wide>().azimuth = 20;
+  player.evaluate(7);
+  check(player.pixels<Wide>() != first);
+  check(player.revision<Image<Wide>{}>() == 2 && player.revision<Image<Front>{}>() == 1);
+  check(player.revision<Stage::pose>() == 1 && player.revision<Stage::actor>() == 1);
+  check(player.revision<Stage::cloth>() == 1 && player.revision<Stage::garment>() == 1 &&
+        player.revision<Stage::lighting>() == 1);
+  player.style.strength = 0;
+  player.evaluate(7);
+  check(reads == 1 && player.revision<Stage::actor>() == 1 && player.revision<Stage::garment>() == 2);
+  check(player.revision<Stage::lighting>() == 2 && player.revision<Image<Front>{}>() == 2);
+  check(std::ranges::all_of(player.garment().displacement, [](double v) { return std::abs(v) < 1.e-12; }));
+  player.style.strength = -1;
+  rejected([&] { player.evaluate(7); });
+  rejected([&] { player.pixels<Wide>(); });
+  player.style.strength = 1;
+  player.camera<Wide>() = shot.view<Wide>();
+  player.evaluate(7);
+  check(reads == 1 && player.pixels<Wide>() == first);
+  player.evaluate(8);
+  check(reads == 2);
+}
+} // namespace shot_test
 } // namespace
 int main() {
   auto raw = panels();
@@ -67,6 +153,7 @@ int main() {
   auto broken = raw;
   std::swap(broken.faces[0], broken.faces[1]);
   rejected([&] { cloth.evaluate(broken, obstacle, obstacle, legs, guides); });
+  shot_test::exercise(raw, obstacle, legs, guides);
   guides[1][0].mm = 1;
   rejected([&] { evaluate(uv, guides, legs, 1); });
   std::istringstream bad("IBSUIT01");

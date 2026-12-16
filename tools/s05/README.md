@@ -83,7 +83,91 @@ RGB24, 1408 by 800. The stream contains no time stamps. The caller must
 match each sample to the correct joint keys. The full sequence starts at
 397 and advances by one frame per pair of meshes.
 
-### Authoring from code
+### Compile the shot
+
+The desktop library exports `inbetween.direction` and the live solver adaptor
+`inbetween.sewn_action`. The S04 example uses both. This is the authoring
+entry point for this shot. It supports one actor, one four-panel trouser
+assembly and one or more typed cameras.
+
+```cpp
+import std;
+import inbetween.sewn_action;
+
+using namespace ib::direction;
+struct Sayeon {};
+struct Trousers {};
+struct ThreeQuarter {};
+struct Front {};
+
+consteval auto squat() {
+  return scene(
+    character<Sayeon>(
+      animation(397, 468, 22),
+      eyelids(397, 423, .10, .20),
+      garment<Trousers>(simulation(132), folds({.cuff_radius = .079, .cuff_lift = .010}))),
+    camera<ThreeQuarter>(Degrees{47}),
+    camera<Front>(Degrees{92}));
+}
+
+inline constexpr auto shot = squat();
+inline constexpr auto plan = compile<shot>();
+inline constexpr auto solo = select<Front>(shot);
+static_assert(plan.layout<SewnAction>().level.size() == 8);
+static_assert(compile<solo>().layout<SewnAction>().level.size() == 7);
+```
+
+The shot keeps its typed authoring tree. The feed type completes the graph at
+compile time. Every named camera adds one output node. Selecting a subset
+omits the other outputs entirely. A moving camera can use
+`camera<Front>(orbit(397, 468, Degrees{0}, Degrees{180}))`. Its editable
+azimuth sets the starting angle. The expression builder folds the timing
+constants. Model data, garment coordinates, the solver and pixels stay live.
+
+The following function uses the declarations above. Its streams contain the
+same data as the command below. `bind` takes ownership of the model, feed
+and guides. The first request settles the garment and advances the solver
+from the start of the clip. Backward requests replay from that initial
+state. Only the current fit and graph results are cached.
+
+```cpp
+void review(std::istream& suit, std::istream& left, std::istream& right,
+            std::istream& axes, std::istream& cut, std::istream& shoes) {
+  auto player = plan.bind(ib::illustration::load_take(suit),
+                          SewnAction(shot, left, right, axes, cut, &shoes),
+                          ib::illustration::load_patterns("examples/sewn"));
+  player.evaluate(435);
+  auto before = player.revision<Stage::cloth>();
+  player.camera<ThreeQuarter>().azimuth = 55;
+  player.evaluate(435);
+  if (player.revision<Stage::cloth>() != before)
+    throw std::logic_error("Unexpected solver update");
+  const auto& pixels = player.pixels<ThreeQuarter>();
+}
+```
+
+Pixel and garment references are borrowed until the next evaluation. An
+unchanged request reuses all retained outputs. An edit to the fold guides
+or style recomputes the display surface, illumination and pixels. A pose
+override affects the upper actor and its contacts. Leg motion is owned by
+the solver feed. Changing the cut or the physical motion requires a new
+binding. The graph plans output slots, excluding heap storage owned by
+meshes and image vectors.
+
+Run from the repository root after importing the suit. This path runs the
+solver and the renderer in one process. It emits packed RGB24 on stdout
+and the contact report on stderr. Append a frame number after the footwear
+file for a single image. The original forward-only stream mode remains
+available for comparison and for detailed physics audits.
+
+```sh
+build/desktop/illustration_review build/suit.ib --live \
+    examples/sewn/relaxed52.txt "$FOOTWEAR_TXT" 2>build/contacts.csv |
+  ffmpeg -f rawvideo -pix_fmt rgb24 -s 1408x800 -r 22 -i - \
+    -c:v libx264 -pix_fmt yuv420p build/squat.mp4
+```
+
+### Low-level surface and camera API
 
 Link the native `arm` library. The following code draws two views of one
 pose. The leg pose and solver sample may also come directly from the

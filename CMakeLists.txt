@@ -163,7 +163,7 @@ else()
   set_tests_properties(arena PROPERTIES TIMEOUT 30)
   target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
     src/surface_limit.cc src/sewn_morph.cc src/drape.cc src/ink.cc
-    src/actor.cc src/illustration_io.cc src/illustration.cc)
+    src/actor.cc src/illustration_io.cc src/illustration.cc src/direction.cc src/sewn_action.cc)
   target_sources(arm PRIVATE src/waist.cc)
   add_executable(illustration_test tests/illustration.cc)
   target_link_libraries(illustration_test PRIVATE arm)

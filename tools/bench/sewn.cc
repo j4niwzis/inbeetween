@@ -12,34 +12,10 @@ using namespace ib::trousers;
 Control load(const char* path, const char* footwear) {
   std::ifstream l("examples/wardrobe/Lleg.txt"), r("examples/wardrobe/Rleg.txt"), axes("examples/sewn/pose.txt"),
       paper(path);
-  std::vector<Timed<Pose>> keys;
-  auto vector = [](auto& f) {
-    Vector v;
-    if (!(f >> v.x >> v.y >> v.z))
-      throw std::runtime_error("Missing joint");
-    return v;
-  };
-  for (int k = 397; k <= 468; k++) {
-    int a, b, c;
-    if (!(l >> a) || !(r >> b) || !(axes >> c) || a != k || b != k || c != k)
-      throw std::runtime_error("Missing frame");
-    Pose p;
-    p.up = vector(axes);
-    for (int i = 0; i < 2; ++i) {
-      auto& f = i ? r : l;
-      p.legs[i] = {vector(f), vector(f), vector(f), vector(axes)};
-    }
-    keys.push_back({frame_time({k - 397}, Rate(22)), p});
-  }
-  auto design = read(paper);
-  if (footwear) {
-    if (!design.cut.anatomical)
-      throw std::invalid_argument("Footwear requires a skin pattern");
-    std::ifstream shoes(footwear);
-    for (auto& shoe : design.shoes)
-      shoe = read_shoe(shoes);
-  }
-  return {std::make_shared<Suit>(sew_panels(std::move(design), keys[0].value)), Recording<Pose>(std::move(keys))};
+  std::ifstream shoes;
+  if (footwear)
+    shoes.open(footwear);
+  return read_control(l, r, axes, paper, footwear ? &shoes : nullptr, 397, 72, Rate(22));
 }
 void preview(const Suit& suit, const cloth::State& s, double yaw, int smoothing, const Pose* fit = nullptr,
              bool ink = false) {

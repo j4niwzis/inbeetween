@@ -8,6 +8,7 @@ using Pixels = std::vector<unsigned char>;
 struct Camera {
   double azimuth = 47;
   bool portrait = false;
+  bool operator==(const Camera&) const = default;
 };
 struct Frame {
   Character actor;
@@ -29,9 +30,9 @@ std::vector<ink::Tri> triangles(const Faces& f) {
   }
   return result;
 }
-Scalars exposure(const Drape& drape, const Frame& frame) {
+Scalars exposure(const Drape& drape, const Character& actor, const Surface& lower, const Drawing& garment) {
   constexpr int size = 1536;
-  auto& x = frame.garment.cloth.points;
+  auto& x = garment.cloth.points;
   auto low = x.front(), high = low;
   for (auto p : x) {
     auto box = combine({low, high}, {p, p});
@@ -41,7 +42,7 @@ Scalars exposure(const Drape& drape, const Frame& frame) {
   auto center = (low + high) * .5, ambient = unit({.56, .18, .96});
   Scalars light(x.size(), 1.);
   std::vector<float> depth(size * size);
-  std::array layers{&frame.actor.mesh, &frame.lower, &frame.garment.cloth};
+  std::array layers{&actor.mesh, &lower, &garment.cloth};
   std::array faces{triangles(layers[0]->faces), triangles(layers[1]->faces), triangles(layers[2]->faces)};
   std::vector<ink::V> pts;
   for (int k = 0; k < 7; k++) {
@@ -65,6 +66,18 @@ Scalars exposure(const Drape& drape, const Frame& frame) {
   }
   return drape.diffuse(std::move(light), 33);
 }
+Scalars exposure(const Drape& drape, const Frame& frame) {
+  return exposure(drape, frame.actor, frame.lower, frame.garment);
+}
+struct Layers {
+  const Character& actor;
+  const Surface& lower;
+  const Drawing& garment;
+  const Scalars& light;
+  const Points& upper_normals;
+  const Points& lower_normals;
+  double lid;
+};
 V anchor(int side, double u, double v) {
   double x = 40 - 28.3 * u, z = 399.7 - 4.9 * u + (4.55 - 11.9 * v) * std::pow(std::sin(std::numbers::pi * u), .65);
   double dz = z - (397.2 + .16 * (x - 26));
@@ -128,8 +141,13 @@ class Scene {
     return frame;
   }
   Pixels draw(const Frame& frame, Camera view = {}) const {
+    return render(
+        take.model,
+        {frame.actor, frame.lower, frame.garment, frame.light, frame.upper_normals, frame.lower_normals, frame.lid},
+        view);
+  }
+  static Pixels render(const Model& m, Layers frame, Camera view) {
     auto& actor = frame.actor;
-    auto& m = take.model;
     auto& garment = frame.garment;
     require(std::isfinite(view.azimuth), "Invalid camera");
     double yaw = view.azimuth * std::numbers::pi / 180;

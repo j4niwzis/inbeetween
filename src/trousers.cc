@@ -566,6 +566,38 @@ struct Control {
   std::shared_ptr<const Suit> suit;
   Recording<Pose> motion;
 };
+inline Control read_control(std::istream& l, std::istream& r, std::istream& axes, std::istream& paper,
+                            std::istream* footwear, int first, int count, Rate rate) {
+  if (first < 0 || count < 1 || count - 1 > std::numeric_limits<int>::max() - first)
+    throw std::invalid_argument("Invalid motion range");
+  std::vector<Timed<Pose>> keys;
+  auto vector = [](auto& f) {
+    Vector v;
+    if (!(f >> v.x >> v.y >> v.z))
+      throw std::runtime_error("Missing joint");
+    return v;
+  };
+  for (int i = 0; i < count; ++i) {
+    int k = first + i, a, b, c;
+    if (!(l >> a) || !(r >> b) || !(axes >> c) || a != k || b != k || c != k)
+      throw std::runtime_error("Missing frame");
+    Pose p;
+    p.up = vector(axes);
+    for (int i = 0; i < 2; ++i) {
+      auto& f = i ? r : l;
+      p.legs[i] = {vector(f), vector(f), vector(f), vector(axes)};
+    }
+    keys.push_back({frame_time({i}, rate), p});
+  }
+  auto design = read(paper);
+  if (footwear) {
+    if (!design.cut.anatomical)
+      throw std::invalid_argument("Footwear requires a skin pattern");
+    for (auto& shoe : design.shoes)
+      shoe = read_shoe(*footwear);
+  }
+  return {std::make_shared<Suit>(sew_panels(std::move(design), keys[0].value)), Recording<Pose>(std::move(keys))};
+}
 inline cloth::State advance(Step step, Previous<Channel::trousers, cloth::State> prior, const Control& c) {
   auto sample = [&](SceneTime t) { return drive(*c.suit, c.motion.sample(t, Interpolate<between>{}, Outside::clamp)); };
   return sew::step(c.suit->cloth, c.suit->design.material, prior.value,
