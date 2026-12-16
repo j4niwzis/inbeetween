@@ -513,3 +513,23 @@ are bytes. Other buffers are contiguous float32.
 This preview changes the display surface only. Contacts limit each
 displacement. The solver evolves the original sewn cloth. Rendered stretch
 must be evaluated separately. The 435 turntable tests one pose.
+
+### S04 relief pass
+
+The full figure in tools/s05/sewn_shot.py uses graded_folds with anchored=True.
+The three samples of each leg are fields on the same pattern. Changing
+the bend blends the fields at each material point. Set a depth to zero
+to let that fold open. The old guide interpolation remains available
+for the single-pose study.
+
+relief_surface fits the broad shape and cuff first, then applies the
+crease and lip in three contact-limited steps. relief_material reads the
+actual signed motion relative to that fit. Triangle records use -2 in
+slot 10, followed by three values each for trough, crest and the two
+components of the material slope. These replace all three ink slots.
+The side seam and turned edge still use panel coordinates. Rebuild the
+native morph library together with the Python adapter.
+
+This is an editable correction to the displayed mesh. It does not feed
+back into the simulation. Contact checks alone do not measure display
+strain or guarantee temporal continuity.

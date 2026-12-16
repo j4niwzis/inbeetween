@@ -84,3 +84,22 @@ output = shade_pair(sys.argv[1], eye(4), [None,None,layer], uv, ink, guides)
 np.testing.assert_array_equal(faces,faces_before)
 np.testing.assert_allclose(output[2][2][0,4:10:2], uv[:3,1])
 print("Standing, half, deep, independent leg timing, continuous guides and seam UV OK")
+
+# The S04 geometry mode mixes displacement fields in fixed material
+# coordinates. It must not move the endpoint of a guide across the panel.
+from sewn_morph import relief_material
+
+def anchored_pose(angle):
+    t = np.radians(angle)
+    leg = [[0, 0, 1], [0, 0, 0], [0, np.sin(t), -np.cos(t)]]
+    return graded_folds(fun, uv, stages, [leg,leg], anchored=True)[0][:,1:]
+
+for start, stop in ((42,96),(96,153)):
+    np.testing.assert_allclose(anchored_pose((start+stop)/2),
+                               .5*(anchored_pose(start)+anchored_pose(stop)),atol=1.e-12)
+# Fully blocked motion has no ink, even if the guide itself is deep.
+out = relief_material(eye(4,format="csr"), [None,None,layer], uv, np.zeros(4))
+assert (out[2][2][:,10]==-2).all() and not out[2][2][:,11:].any()
+out = relief_material(eye(4,format="csr"), [None,None,layer], uv, np.array([-.005,.005,0.,0.]))
+assert out[2][2][0,11] > 0 and out[2][2][0,15] > 0
+print("Fixed material coordinates, unachieved relief and signed crease response OK")

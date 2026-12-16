@@ -280,17 +280,16 @@ class Scene:
         layers = [tuple(actor), prepare(*body), tuple(leg_layer)]
         fixed = surf.render_layers(self.kernel, self, cloth[0], layers, prepare)
         joints = self.joints[k - 397]
-        surface, cuff, ink, patterns = morph.graded_folds(
-            self.fun, self.uv, self.guides, joints
+        surface, cuff, _, _ = morph.graded_folds(
+            self.fun, self.uv, self.guides, joints, anchored=True
         )
         correction = morph.cuff_target(fixed[2][0], self.uv, joints, cuff)
-        new = morph.sculpt(
+        new, accepted = morph.relief_surface(
             self.kernel,
             leg.avg,
             fixed,
             surface,
             prepare,
-            steps=10,
             correction=correction,
         )
         q, n, t = new[2][:3]
@@ -299,7 +298,7 @@ class Scene:
             cross_check([new[1], None, new[2]])[0],
             cross_check(new)[0],
         ]
-        art = morph.shade_pair(self.path, leg.avg, new, self.uv, ink, patterns)
+        art = morph.relief_material(leg.avg, new, self.uv, accepted)
         x, n, t, _, r, field = art[2]
         art[2] = x, n, t, exposure(new, leg.avg), r, field
         return art, head, counts

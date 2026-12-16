@@ -224,7 +224,7 @@ def render_morph(path, kernel, style, raw_faces, layers, joints, guides, prepare
     return result
 
 
-def graded_folds(fun, uv, stages, joints, strength=1.):
+def graded_folds(fun, uv, stages, joints, strength=1., *, anchored=False):
     """Move the same fold across a panel, independently for each knee.
 
     The light/dark accents have their own exposure. Do not fade the entire
@@ -235,7 +235,7 @@ def graded_folds(fun, uv, stages, joints, strength=1.):
         raise ValueError("Expected matched standing, half and deep fold guides")
     if not np.isfinite(stages).all() or not (stages[:,:,5] > 0).all():
         raise ValueError("Bad fold guide")
-    if not np.all(np.sign(stages[:,:,6]) == np.sign(stages[0,:,6])):
+    if ((stages[:,:,6].min(0) < 0) & (stages[:,:,6].max(0) > 0)).any():
         raise ValueError("Ridges and valleys must keep their orientation")
     # Use the same angle convention as the native displacement kernel.
     joints = np.asarray(joints, dtype="d")
@@ -267,7 +267,16 @@ def graded_folds(fun, uv, stages, joints, strength=1.):
         # corresponding guide positions, relief and hem response instead.
         if not mask.any():
             continue
-        base = _sample(fun,uv[mask],np.ascontiguousarray(pattern),np.ones(2),0.,1.,strength)
+        if anchored:
+            # Mix heights at the same material point. Interpolating endpoints
+            # would drag a drawn crease across the leg as the joint turns.
+            blend = (1.-mid, mid-deep, deep)
+            base = sum(
+                fraction * _sample(fun, uv[mask], np.ascontiguousarray(stage), np.ones(2), 0., 1., strength)
+                for fraction, stage in zip(blend, stages) if fraction > 0
+            )
+        else:
+            base = _sample(fun,uv[mask],np.ascontiguousarray(pattern),np.ones(2),0.,1.,strength)
         ink[mask] = base
         surface[mask] = base
         surface[mask,0] *= .31 + .69*ease((angle-54.)/99.)
@@ -286,4 +295,85 @@ def shade_pair(path, op, layers, chart, ink, patterns):
     points = chart[faces[:, :3].astype(int)]
     faces[:, 4:10:2] = points[:, :, 1]
     faces[:, 5:10:2] = points[:, :, 3]
+    return out
+
+
+def relief_surface(kernel, op, layers, effect, prepare, correction=None):
+    """Raise paired ridges after fitting the broad silhouette.
+
+    Limit the new motion against the fitted garment, body and jacket.
+    Keep the accepted, signed relief in metres for the material pass.
+    """
+    base = effect.copy()
+    base[:, 1:] = 0
+    base[:, 0] = np.sqrt(np.clip(base[:, 0], 0, 1))
+    fitted = sculpt(kernel, op, layers, base, prepare, steps=10, correction=correction)
+    x, n, faces, tags, ridges, field = fitted[2]
+    x = positions(x)
+    broad = n
+    for _ in range(6):
+        broad = op @ broad
+    broad = unit(broad)
+    # A bent sheet needs room for a crest on the free side, even where
+    # the valley runs into a collider. Saturate overlapping amplitudes.
+    _, offset, valley = effect.T
+    # Narrow the compressed core and keep a broader shoulder on both sides.
+    height = .014 * np.tanh((2.72 * offset + .63 * valley) / .014)
+    height = .7 * height + .3 * (op @ height)
+    target = x + height[:, None] * broad
+    obstacles = [(v[0], v[2]) for v in (layers[1], layers[0], *layers[3:])]
+    q = x
+    for remaining in (3, 2, 1):
+        goal = q + (target - q) / remaining
+        _, weights, _ = project(kernel, q, goal, faces, obstacles, op)
+        for _ in range(4):
+            weights = np.minimum(weights, op @ weights)
+        q = q + weights[:, None] * (goal - q)
+    normals = prepare(q, faces, 0, -1)[1]
+    normal = unit(.44 * normals + .56 * (op @ normals))
+    updated = list(fitted)
+    updated[2] = q, normal, faces, tags, ridges, field
+    return updated, np.sum((q-x)*broad, axis=1)
+
+
+def relief_material(op, layers, uv, accepted):
+    """No stroke guides. Derive a trough and a crest from the final mesh."""
+    x, n, f, tags, ridges, field = layers[2]
+    tri = triangles(f, len(x))
+    # Remove the large-scale curvature (especially the cylinder of the shin).
+    # All fields below are measured after contacts have limited the displacement.
+    wide = n
+    smooth = accepted
+    for _ in range(13):
+        wide = op @ wide
+        smooth = op @ smooth
+    wide = unit(wide)
+    bend = (smooth - accepted) * 1000.
+    depth = np.clip(-accepted * 1000., 0, 15)
+    hill = np.clip(accepted * 1000., 0, 15)
+    trough = .52 * depth + .48 * np.maximum(bend, 0)
+    crest = .36 * hill + .64 * np.maximum(-bend, 0)
+    # Detect the bottom along the transverse axis of the depression.
+    # A finite difference on each material axis is independent of the camera.
+    row, c, s = uv[:,1:].T
+    i,j = op.nonzero()
+    u = np.arctan2(s[j]*c[i]-c[j]*s[i],c[j]*c[i]+s[j]*s[i]) * (8/np.pi)
+    v = row[j]-row[i]
+    length = np.maximum(1.e-6, u*u+v*v)
+    z = (accepted[j]-accepted[i])*1000/length
+    slope = np.stack([np.bincount(i, z*d, minlength=len(x)) for d in (u,v)],1)
+    slope /= np.maximum(1, np.bincount(i,minlength=len(x)))[:,None]
+    slope = .55*slope + .45*(op @ slope)
+    paint = np.zeros((len(f), 37), np.float32)
+    paint[:, :4] = f[:, :4]
+    paint[:, 4:10:2] = uv[tri, 1]
+    paint[:, 5:10:2] = uv[tri, 3]
+    paint[:, 10] = -2
+    paint[:, 11:14] = trough[tri]
+    paint[:, 14:17] = crest[tri]
+    paint[:, 17:20] = slope[tri,0]
+    paint[:, 20:23] = slope[tri,1]
+    normal = unit(.58*n + .42*wide)
+    out = list(layers)
+    out[2] = x, normal, paint, tags, ridges, field
     return out

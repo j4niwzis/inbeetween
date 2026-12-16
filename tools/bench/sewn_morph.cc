@@ -145,7 +145,19 @@ extern "C" void draw_trousers(int w, int h, unsigned char* rgb, float* depth, co
         double crease = 0, pen = 0, glint = 0;
         double row = idx[4] * a + idx[6] * b + idx[8] * c;
         double side = idx[5] * a + idx[7] * b + idx[9] * c;
-        for (int j = 10; j < 37; j += 9) {
+        bool relief = idx[10] == -2;
+        if (relief) {
+          double valley = idx[11] * a + idx[12] * b + idx[13] * c;
+          double peak = idx[14] * a + idx[15] * b + idx[16] * c;
+          double u = idx[17] * a + idx[18] * b + idx[19] * c;
+          double v = idx[20] * a + idx[21] * b + idx[22] * c;
+          double slope = std::sqrt(u*u + v*v);
+          double narrow = 1 - ramp(.4, 2.45, slope);
+          crease = .52 * ramp(1.7, 3.65, valley) * ramp(-3., 1., v);
+          pen = .87 * ramp(2.6, 5.2, valley) * narrow;
+          glint = .88 * ramp(2.55, 5.2, peak) * ramp(-.69, .50, light);
+        }
+        for (int j = 10; !relief && j < 37; j += 9) {
           auto t = idx + j;
           if (t[0] == 0 && t[1] == 0 && t[2] == 0 && t[3] == 0)
             break;
@@ -173,7 +185,13 @@ extern "C" void draw_trousers(int w, int h, unsigned char* rgb, float* depth, co
           double shine = ramp(7, 11, row) * bell((side - .026) * 70);
           t = .61 * t + .28 * roll * (1 - .81 * crease) + .11 * ramp(.75, .91, light);
           t += (.25 * glint + .12 * shine + .15 * rim) * (.38 + .62 * roll);
-          t -= .15 * (1 - exposure);
+          if (relief) {
+            double fill = ramp(-.68, .68, light);
+            t = .72 * t + .28 * fill * (.68 + .32 * exposure) * (1 - crease);
+            t += glint * .095 - .085 * (1 - exposure);
+          } else {
+            t -= .15 * (1 - exposure);
+          }
           t = std::clamp(t, 0., 1.);
           pen = std::max(pen, .74 * std::max(seam, hem));
         }
