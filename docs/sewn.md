@@ -345,3 +345,14 @@ distance guarantee. This filter cannot untangle existing intersections,
 including folds between neighbouring coarse triangles that only become
 detectable after subdivision. Compare self_pairs on both fine surfaces
 and separately inspect garment contact, silhouettes and temporal stability.
+
+### Localizing excess bend
+
+Run `python3 tools/bench/sewn_report.py --regions --divisions 8 physics.csv`
+for an eight-division panel. The five additional columns count ticks above the
+hinge limit by region. Both panels and both legs count once per region per tick.
+A single tick can affect several regions. The global count is their union.
+The hip group includes the seat and lap. Rows 19–23 belong to the knee even
+when that material slides down the shin. The stretch peak and the bend limit
+are independent. Check the visible contour during descent and at full flexion
+even when every hinge is within tolerance.
