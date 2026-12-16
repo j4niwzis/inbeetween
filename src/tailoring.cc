@@ -30,6 +30,8 @@ struct Textile {
   int passes = 16;
   double straight_ratio = 1.035;
   int refinement = 0;
+  bool coupled = false;
+  double minimum_ratio = .70;
   void validate() const {
     for (double d : {density, crosswise, lengthwise, shear, bending, skin})
       if (!std::isfinite(d) || d <= 0)
@@ -37,6 +39,8 @@ struct Textile {
     for (double d : {friction, self_friction, damping})
       if (!std::isfinite(d) || d < 0)
         throw std::invalid_argument("Invalid friction or damping");
+    if (!(minimum_ratio > 0 && minimum_ratio <= 1) || (coupled && refinement == 0))
+      throw std::invalid_argument("Invalid compression target or coupled iteration count");
     if (passes < 1 || refinement < 0 || !std::isfinite(straight_ratio) || straight_ratio < 1)
       throw std::invalid_argument("Invalid solver budget");
   }
@@ -350,14 +354,15 @@ inline bool separate(Points& x, const Points& old, const std::vector<double>& in
 }
 // Woven yarns stiffen once the initial crimp straightens. This inequality
 // is unilateral: slack material must still be free to gather into folds.
-inline void limit_extension(const Element& t, Points& x, const std::vector<double>& inv, double limit) {
+inline void limit_extension(const Element& t, Points& x, const std::vector<double>& inv, double limit,
+                            double minimum = .70) {
   // The maximum stretch can lie along a bias, even with both yarns
   // at rest length. Diagonalise the 2x2 metric in pattern coordinates.
   auto u = interpolate(x, t.face, t.u), v = interpolate(x, t.face, t.v);
   double a = dot(u, u), b = dot(u, v), d = dot(v, v);
   double delta = std::sqrt((a - d) * (a - d) + 4 * b * b);
   double hi = .5 * (a + d + delta), lo = .5 * (a + d - delta);
-  double minimum = .70;
+
   if (hi <= limit * limit && lo >= minimum * minimum)
     return;
   double h = a - d;
@@ -375,6 +380,25 @@ inline void limit_extension(const Element& t, Points& x, const std::vector<doubl
     constrain(std::sqrt(hi), p, q, limit);
   if (lo < minimum * minimum)
     constrain(std::sqrt(std::max(lo, 0.)), -q, p, minimum);
+}
+inline constexpr double fold_limit = 2.35;
+// Leave angular room for the contact and metric corrections that follow.
+// A hinge changes when either adjacent triangle moves, so evaluate its
+// gradient again even if the elastic pass just processed this edge.
+inline void limit_fold(Points& x, const std::vector<double>& inv, const Fold& edge, double relaxation) {
+  constexpr double target = 2.26;
+  auto [i, j, k, l] = edge.id;
+  auto e = x[j] - x[i], n = cross(e, x[k] - x[i]), m = cross(x[l] - x[i], e);
+  // Reject shallow folds before evaluating the signed angle. The squared
+  // cosine threshold is conservative for the target above.
+  double pair = dot(n, m);
+  if (pair >= 0 || pair * pair <= .39 * dot(n, n) * dot(m, m))
+    return;
+  auto [theta, g] = dihedral(x, edge);
+  if (std::abs(theta) <= target)
+    return;
+  double guard = 0;
+  project(x, inv, edge.id, g, relaxation * (theta - std::copysign(target, theta)), 0., guard);
 }
 inline cloth::State step(const Assembly& a, const Textile& fabric, const cloth::State& old, const Drive& prev,
                          const Drive& d, double dt) {
@@ -409,9 +433,9 @@ inline cloth::State step(const Assembly& a, const Textile& fabric, const cloth::
     throw std::invalid_argument("Skin topology changed during motion");
   SkinIndex index(d.skin);
   auto contact_set = index.contacts(a, x, old.x, prev.skin, fabric.skin + .007);
-  auto project_skin = [&] {
+  auto project_skin = [&](const Textile& material) {
     for (auto& c : contact_set)
-      out.body_contacts += c.solve(x, old.x, inv, fabric);
+      out.body_contacts += c.solve(x, old.x, inv, material);
   };
   auto pairs = candidates(x, a, d, fabric.skin + .005);
   std::vector<Weights> stretch(a.elements.size());
@@ -429,8 +453,10 @@ inline cloth::State step(const Assembly& a, const Textile& fabric, const cloth::
         double compliance = 1 / (edge.factor * fabric.bending * (edge.seam ? 2 : 1) * dt2);
         project(x, inv, edge.id, g, angle, compliance, bend[k]);
         // Finite thickness limits curvature before the signed angle wraps.
-        constexpr double limit = 2.35;
-        if (std::abs(angle) > limit) {
+        constexpr double limit = fold_limit;
+        if (fabric.coupled)
+          limit_fold(x, inv, edge, .45);
+        else if (std::abs(angle) > limit) {
           double guard = 0;
           project(x, inv, edge.id, g, angle - std::copysign(limit, angle), 0., guard);
         }
@@ -449,30 +475,43 @@ inline cloth::State step(const Assembly& a, const Textile& fabric, const cloth::
     }
     for (int count = 0; count < 2; count++)
       for (unsigned i = 0; i < a.elements.size(); ++i)
-        limit_extension(a.elements[(count + pass) % 2 ? i : a.elements.size() - 1 - i], x, inv, fabric.straight_ratio);
+        limit_extension(a.elements[(count + pass) % 2 ? i : a.elements.size() - 1 - i], x, inv, fabric.straight_ratio,
+                        fabric.minimum_ratio);
     for (auto& c : self)
       out.self_contacts += c.solve(a.surface, old.x, x, f);
-    project_skin();
+    project_skin(fabric);
     for (auto p : pairs)
       out.body_contacts += separate(x, old.x, inv, p, d, prev, fabric);
+  }
+  // The main solve already applied Coulomb friction. During positional
+  // stabilization, repeated projection of the same tangential travel can
+  // lock a pleat against the body. Preserve normal clearance throughout.
+  auto stabilization = fabric;
+  if (fabric.coupled) {
+    stabilization.friction = 0;
+    f.self_friction = 0;
   }
   // Iterate the unilateral metric and contact constraints together. The
   // final contact-only solve can otherwise concentrate all the remaining
   // strain in a single triangle. Rebuild the contact set as folds slide.
   for (int pass = 0; pass < fabric.refinement; ++pass) {
-    if (pass % 24 == 0)
+    if (pass % (fabric.coupled ? 16 : 24) == 0)
       contact_set = index.contacts(a, x, old.x, prev.skin, fabric.skin + .003);
-    if (pass % 8 == 0) {
+    if (pass % (fabric.coupled ? 12 : 8) == 0) {
       pairs = candidates(x, a, d, fabric.skin + .004);
       self = refresh(f.gap);
     }
+    if (fabric.coupled)
+      for (unsigned j = 0; j < a.folds.size(); ++j)
+        limit_fold(x, inv, a.folds[pass % 2 ? j : a.folds.size() - 1 - j], .11);
     for (unsigned i = 0; i < a.elements.size(); ++i)
-      limit_extension(a.elements[pass % 2 ? i : a.elements.size() - 1 - i], x, inv, fabric.straight_ratio);
+      limit_extension(a.elements[pass % 2 ? i : a.elements.size() - 1 - i], x, inv, fabric.straight_ratio,
+                      fabric.minimum_ratio);
     for (auto& c : self)
       out.self_contacts += c.solve(a.surface, old.x, x, f);
-    project_skin();
+    project_skin(stabilization);
     for (auto p : pairs)
-      out.body_contacts += separate(x, old.x, inv, p, d, prev, fabric);
+      out.body_contacts += separate(x, old.x, inv, p, d, prev, stabilization);
   }
   // Refresh the closest features after the membrane solve. Corrections can
   // shift contact from the interior to an edge in one projection pass.
@@ -485,11 +524,14 @@ inline cloth::State step(const Assembly& a, const Textile& fabric, const cloth::
       contact_set = index.contacts(a, x, old.x, prev.skin, fabric.skin + .001);
     auto close = refresh(f.gap * .85);
     for (int sub = 0; sub < 4; sub++) {
+      if (fabric.coupled && sweep < 3)
+        for (auto& t : a.elements)
+          limit_extension(t, x, inv, fabric.straight_ratio, fabric.minimum_ratio);
       for (auto& c : close)
         c.solve(a.surface, old.x, x, f);
-      project_skin();
+      project_skin(stabilization);
       for (auto p : pairs)
-        separate(x, old.x, inv, p, d, prev, fabric);
+        separate(x, old.x, inv, p, d, prev, stabilization);
     }
   }
   for (unsigned i = 0; i < x.size(); i++) {

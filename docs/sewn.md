@@ -176,6 +176,28 @@ coordinate is a signed projection from the ankle along the shin toward
 the knee. This measures edge position relative to the joint. Shoe fit
 still requires the actual boot geometry.
 
+## Coupled refinement experiment
+
+After the optional fit line, use `coupled 192 0.70` in place of
+`refine 96`. The two arguments set the iteration count and the lower
+target for the smallest principal stretch. The coupled pass revisits
+dihedral angles alongside strain and clearance. Coulomb friction acts
+during the main dynamics passes. Stabilization projects normal contact
+only. Fitting starts with stationary relaxation until the pose moves.
+The extra angle projections and contact refreshes increase runtime.
+
+The last two CSV columns report the maximum absolute fold angle in degrees
+and the number of internal edges above 2.35 radians. These are residuals.
+Finite projection passes can leave folds above target or temporarily miss
+the clearance margin when the closest contact changes.
+
+Use `examples/sewn/coupled.txt` to study the original hem with a lower
+compression target (0.60). Check min_area for excessive local collapse.
+`examples/sewn/cuff-fit.txt` uses 0.70 and widens the last three rows,
+increasing the free edge circumference from 334 to 396 mm. For an isolated
+cut comparison set the ratio to 0.70 in both runs. Both cuts use skin.
+Neither preset is a final costume.
+
 ## Visual references
 
 [Wandance production breakdown](https://cgworld.jp/article/animecg136-wandance02.html)

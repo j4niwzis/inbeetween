@@ -250,7 +250,14 @@ void audit(int tick, const Suit& suit, const cloth::State& s, const Pose& pose) 
     std::print(stderr, ",{:.2f},{:.2f},{:.2f}", lo,
                std::accumulate(heights.begin(), heights.end(), 0.) / heights.size(), hi);
   }
-  std::println(stderr, "");
+  double angle = 0;
+  unsigned violations = 0;
+  for (auto& edge : a.folds) {
+    double turn = std::abs(sew::dihedral(s.x, edge).radians);
+    angle = std::max(angle, turn);
+    violations += turn > sew::fold_limit;
+  }
+  std::println(stderr, ",{:.4f},{}", angle * 180 / std::numbers::pi, violations);
 }
 } // namespace
 int main(int argc, char** argv) {
@@ -266,7 +273,7 @@ int main(int argc, char** argv) {
   if (stream && !suit.design.cut.anatomical)
     throw std::invalid_argument("Live surface output requires skin");
   std::println(stderr, "tick,frame,gap_mm,p95,max_ratio,min_area,abs_cos,face,crossings,warp,weft,L_lo_mm,L_mean_mm,L_"
-                       "hi_mm,R_lo_mm,R_mean_mm,R_hi_mm");
+                       "hi_mm,R_lo_mm,R_mean_mm,R_hi_mm,max_fold_deg,over_limit");
   Simulation sim(track(c));
   for (int k = 0; k <= 426; k++) {
     auto t = step_time({k}, Rate(132));

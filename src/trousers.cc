@@ -100,7 +100,13 @@ inline Design read(std::istream& s) {
         c.thigh_length > .09 || c.shin_length < 0 || c.shin_length > .12 || c.seat_ease < 0 || c.seat_ease > .04)
       throw std::invalid_argument("Invalid fit allowance");
   }
-  if ((s >> std::ws).peek() == 'r') {
+  if ((s >> std::ws).peek() == 'c') {
+    std::string option;
+    if (!(s >> option >> m.refinement >> m.minimum_ratio) || option != "coupled")
+      throw std::invalid_argument("Invalid coupled refinement");
+    m.coupled = true;
+    m.validate();
+  } else if ((s >> std::ws).peek() == 'r') {
     std::string option;
     if (!(s >> option >> m.refinement) || option != "refine")
       throw std::invalid_argument("Invalid refinement");
@@ -467,6 +473,10 @@ inline Track track(Control c, Rate hz = Rate(132)) {
     double u = std::clamp((double(k) / steps - .15) / .70, 0., 1.);
     auto now = drive(suit, between(suit.start, initial, u * u * (3 - 2 * u)));
     s = sew::step(suit.cloth, suit.design.material, s, before, now, 1 / hz.hz().value());
+    // Relax the initial sewing mismatch without carrying fitting
+    // displacements into the next prediction as inertial motion.
+    if (suit.design.material.coupled && u == 0)
+      std::ranges::fill(s.velocity, Vector{});
     before = std::move(now);
   }
   return {hz, std::move(s), std::move(c)};

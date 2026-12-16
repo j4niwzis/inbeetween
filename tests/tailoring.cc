@@ -22,6 +22,59 @@ void angle_gradient() {
       check(std::abs(fd - dot(dir, a.gradient[i])) < 1.e-7);
     }
 }
+void fold_projection() {
+  Fold edge{{0, 1, 2, 3}, 1, false};
+  std::vector<double> inv{1, 1, 1, 1};
+  // Exercise both orientations and check free internal projection preserves the centroid.
+  for (auto sign : {-1., 1.}) {
+    Points x{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, .95, .1 * sign}};
+    auto sum = [](const Points& p) { return p[0] + p[1] + p[2] + p[3]; };
+    auto center = sum(x);
+    auto previous = std::abs(dihedral(x, edge).radians);
+    check(previous > fold_limit);
+    for (int pass = 0; pass < 12; pass++) {
+      limit_fold(x, inv, edge, .45);
+      auto now = std::abs(dihedral(x, edge).radians);
+      check(now <= previous + 1.e-12);
+      previous = now;
+    }
+    check(previous < fold_limit && norm(sum(x) - center) < 1.e-12);
+    Points flat{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, -1, .1 * sign}};
+    auto before = flat;
+    limit_fold(flat, inv, edge, .45);
+    check(flat == before);
+  }
+}
+void coupled_contact() {
+  // Project a heavily folded pair of triangles next to a moving contact patch.
+  Points p{{0, 0, 0}, {.04, 0, 0}, {0, .04, 0}, {0, .038, .01249}};
+  Assembly a{p,
+             {element({0, 1, 2}, {UV{0, 0}, UV{.04, 0}, UV{0, .04}}, 0),
+              element({1, 0, 3}, {UV{.04, 0}, UV{0, 0}, UV{0, -.04}}, 0)}};
+  a.finish(.32);
+  Drive d;
+  d.skin = {{{-.1, -.1, -.001}, {.2, -.1, -.001}, {-.1, .2, -.001}}, {{0, 1, 2}}, {0}};
+  auto prev = d;
+  for (auto& q : prev.skin.x)
+    q.x -= .001;
+  Textile m;
+  m.coupled = true;
+  m.refinement = 48;
+  cloth::State initial{p, Points(4)};
+  auto simulate = [&]() { return step(a, m, initial, prev, d, 1. / 132); };
+  auto out = simulate();
+  check(out.x == simulate().x);
+  // Initially inside the contact margin and above the angular target.
+  // The closest point changes corners during the first projection.
+  check(min_gap(out.x, a, d, .01) > 0);
+  check(std::abs(dihedral(out.x, a.folds[0]).radians) < std::abs(dihedral(p, a.folds[0]).radians));
+  auto next = step(a, m, out, d, d, 1. / 132);
+  check(min_gap(next.x, a, d, .01) > m.skin - 1.e-5);
+  check(std::abs(dihedral(next.x, a.folds[0]).radians) < fold_limit);
+  check(out.body_contacts > 0 && out.x != initial.x);
+  m.friction = 0;
+  check(simulate().x != out.x);
+}
 void paper() {
   auto t = element({0, 1, 2}, {UV{1, .5}, UV{3, 2}, UV{2, 4}}, 0);
   Points x{{0, 1, .5}, {0, 3, 2}, {0, 2, 4}};
@@ -123,6 +176,10 @@ void grading() {
     return sew_panels(read(input), Pose{});
   };
   auto base = pattern("");
+  auto joint = pattern("coupled 192 0.60 skin");
+  check(joint.design.material.coupled && joint.design.material.refinement == 192);
+  check(joint.design.material.minimum_ratio == .6 && !base.design.material.coupled);
+  check(joint.design.cut.anatomical);
   auto actor = pattern("fit .038 .040 .018 refine 48 skin");
   auto body = drive(actor, actor.start);
   check(body.body.empty() && !body.skin.faces.empty() && body.skin.region.size() == body.skin.faces.size());
@@ -224,6 +281,8 @@ int main() {
   skin_contact();
   constrained_refinement();
   angle_gradient();
+  fold_projection();
+  coupled_contact();
   paper();
   body();
   std::println("Grading, free hems, yoke, dihedral finite differences, paper metric, free fall, seam rejection and "
