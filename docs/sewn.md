@@ -373,3 +373,63 @@ the opening from 396 to 434 mm. For an independent check of the front knee
 arc, change the last value on line 3 from 0.028 to 0.008 in a copy of each
 pattern. Compare the lateral contour at frames 416 and 423 as well as boot
 coverage at 435. These are experimental cuts.
+
+### Contact profile and fold strokes
+
+The optional `skin rounded` profile deforms each ring on the thigh and
+calf as contact closes. It leaves 9 mm on each side of the separating
+plane for fabric. This is a body proxy parameter, separate from the
+solver clearance. Blend from the original profile between projected radii
+of 10 and 30 mm. Lateral expansion compensates for some of the compression
+and is capped at 12%. The approximation does not conserve volume exactly.
+
+For a matched study, use `examples/sewn/rounded.txt` and change only
+`skin rounded` to `skin` in the control. Both use a 24 mm side intake
+and eight divisions per panel. For the dense control insert `mesh 12`
+ahead of `skin` after the grain settings. Inspect the silhouette midway
+through descent. Fewer hinge violations can coexist with sharper outlines.
+
+The optional native stroke tracer consumes the current shaded mesh in the
+Lines study renderer. Build it on Linux with the desktop toolchain.
+
+```sh
+cmake --build build/desktop --target sewn_ink
+python3 -B tools/bench/check_sewn_ink.py build/desktop/libsewn_ink.so
+```
+
+With tools/bench on the Python path, load the shared object once and
+initialize history to None at each cut or change of vertex indexing.
+
+```python
+from sewn_ink import load_ink, draw_folds
+
+ink = load_ink("build/desktop/libsewn_ink.so")
+history = None
+# Once per sample, before rendering any camera views
+faces, history = draw_folds(ink, graph, xyz, normals, direction, curvature,
+                            base_faces, visibility, ridge, key_light, history)
+```
+
+Supply symmetric CSR adjacency, metre positions, unit normals, unit
+principal directions and smoothed signed curvature in inverse metres.
+The last two scalar fields are per-vertex visibility and ridge intensity.
+Each input face has three vertex indices, a material id and six shading
+fields. A 37-float output record adds up to three strokes, each with a
+longitudinal coordinate, transverse coordinate and cutoff at each corner.
+Use the same records throughout a camera orbit. History holds a vertex
+index, opacity and two tangent directions per mark. The solver receives
+no drawing data and stores no vertex animation.
+
+Search along cloth edges up to 240 mm. Retain the connected portion
+around each anchor and fade in strokes between 35 and 85 mm of visible
+core span. Interpolate the corner triplets as u, v and cutoff.
+The shadow boundary uses the following expression.
+
+```cpp
+float room = min(1.f + 1.48f*u, 1.f - u) - max(0.f, cutoff);
+float slope = v + .11f - .18f*u*u;
+float edge = min(room - slope, room + 5.f*slope);
+```
+
+Positive edge values are inside the shadow. Filtering affects internal
+marks only. Judge the outside silhouette separately.

@@ -47,6 +47,7 @@ struct Block {
   std::array<Line, rows + 1> layout;
   int divisions = base_columns;
   bool anatomical = false;
+  bool rounded = false;
   bool staggered = false;
   double thigh_length = 0, shin_length = 0, seat_ease = 0, knee_intake = 0, side_intake = 0;
 };
@@ -145,6 +146,11 @@ inline Design read(std::istream& s) {
     if (!(s >> option) || option != "skin")
       throw std::invalid_argument("Invalid body selection");
     c.anatomical = true;
+    if ((s >> std::ws).peek() == 'r') {
+      if (!(s >> option) || option != "rounded")
+        throw std::invalid_argument("Invalid knee profile");
+      c.rounded = true;
+    }
   }
   while (s >> k) {
     if (k <= last || k > rows || (last < 0 && k != 0) || !(s >> p.width >> p.offset >> p.front >> p.back) ||
@@ -338,7 +344,7 @@ inline void loft(Skin& s, unsigned part, int count, std::initializer_list<Sectio
   }
 }
 inline void mannequin(Skin& s, const std::array<Skin, 2>& shoes, const Pose& pose, Vector h, Vector x, Vector y,
-                      Vector pelvis) {
+                      Vector pelvis, bool rounded = false) {
   auto compress = [](double v) {
     constexpr double width = .011;
     if (v <= -width)
@@ -382,7 +388,27 @@ inline void mannequin(Skin& s, const std::array<Skin, 2>& shoes, const Pose& pos
       auto z = axis(bone), l = axis(cross(z, x)), across = cross(l, z);
       auto p = knee + bone * r.height + across * (a * r.width) + l * (r.offset + b * r.depth);
       // The folds on either side need clearance even at full flexion.
-      return p + n * compress(.009 - dot(p - knee, n));
+      auto flat = p + n * compress(.009 - dot(p - knee, n));
+      if (!rounded)
+        return flat;
+      // Project each elliptical section onto the contact normal. Compress
+      // the entire section, keeping its near edge outside the cloth gap.
+      auto wa = across * r.width, wb = l * r.depth;
+      double da = dot(wa, n), db = dot(wb, n);
+      double radius = std::hypot(da, db);
+      if (radius <= .010)
+        return flat;
+      double center = dot(bone * r.height + l * r.offset, n);
+      double shift = compress(.009 - center + radius);
+      if (shift == 0)
+        return p;
+      // The orthogonal diameter can expand without decreasing clearance.
+      double low = (a * da + b * db) / radius, lateral = (b * da - a * db) / radius;
+      double squeeze = std::min(.50 * shift, .60 * radius);
+      auto widened = (wb * da - wa * db) * (lateral * .20 * squeeze / (radius * radius));
+      auto curved = p + n * (shift - squeeze * (1 + low)) + widened;
+      double t = std::clamp((radius - .010) / .020, 0., 1.);
+      return flat + (curved - flat) * (t * t * (3 - 2 * t));
     };
     loft(s, 1, 16,
          {{.0, .046, .048},
@@ -476,7 +502,7 @@ inline Drive drive(const Suit& suit, Pose pose) {
   for (auto b : suit.belt)
     d.supports.push_back({b.id, h + x * b.x + y * b.y + pelvis * c.rise, c.elastic * base_columns / c.divisions});
   if (c.anatomical) {
-    mannequin(d.skin, suit.design.shoes, pose, h, x, y, pelvis);
+    mannequin(d.skin, suit.design.shoes, pose, h, x, y, pelvis, c.rounded);
     return d;
   }
   auto add = [&](Vector p, double r, Vector tangent) { d.body.push_back({p, r, axis(tangent)}); };

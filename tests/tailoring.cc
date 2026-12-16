@@ -224,6 +224,37 @@ void grading() {
   stance.legs[0].knee.y += .045;
   auto shifted = drive(actor, stance);
   check(shifted.skin.faces == body.skin.faces && shifted.skin.x != body.skin.x);
+  // At deep flexion compressed rings keep curved sides and the same
+  // clearance. The cut and unconstrained fitting points stay identical.
+  auto rounded = pattern("fit .038 .040 .018 refine 48 skin rounded");
+  check(rounded.design.cut.rounded && !actor.design.cut.rounded);
+  check(rounded.cloth.fitting == actor.cloth.fitting);
+  auto deep = actor.start;
+  for (auto& leg : deep.legs) {
+    leg.knee = leg.hip + Vector{0, .41, .12};
+    leg.ankle = leg.knee + Vector{0, -.35, -.22};
+  }
+  auto flat = drive(actor, deep).skin;
+  auto curved = drive(rounded, deep).skin;
+  check(curved.faces == flat.faces && curved.region == flat.region);
+  bool changed = false;
+  auto knee = deep.legs[0].knee;
+  auto normal = axis(axis(deep.legs[0].hip - knee) - axis(deep.legs[0].ankle - knee));
+  for (unsigned i = 0; i < curved.faces.size(); ++i) {
+    int region = curved.region[i];
+    for (auto j : curved.faces[i]) {
+      auto point = curved.x[j];
+      check(finite(point));
+      if (region != 1 && region != 2) {
+        check(point == flat.x[j]);
+        continue;
+      }
+      changed |= norm(point - flat.x[j]) > .001;
+      // The synthetic legs are mirror images about x = 0.
+      check(dot(point - knee, normal) * (region == 1 ? 1 : -1) >= .009 - 1.e-10);
+    }
+  }
+  check(changed);
   auto fitted = pattern("fit .038 .040 .018 refine 48");
   check(base.design.material.refinement == 0 && fitted.design.material.refinement == 48);
   check(fitted.cloth.fitting == base.cloth.fitting);
@@ -336,7 +367,7 @@ void grading() {
         check(std::abs(t.paper[k].y - base.cloth.elements[i].paper[k].y - .078) < 1.e-10);
   }
   for (auto str : {"fit -.02 0 0", "fit 0 0 .1", "mesh 0", "mesh 33", "latticeX", "knee -.001", "knee .051",
-                   "dart -.01", "dart .031", "dart x", "refine -1", "fit 0 .02 0 refine -2"}) {
+                   "dart -.01", "dart .031", "dart x", "skin roundedX", "refine -1", "fit 0 .02 0 refine -2"}) {
     bool caught = false;
     try {
       pattern(str);
