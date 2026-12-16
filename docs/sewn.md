@@ -146,6 +146,13 @@ and is responsible for jacket contacts.
     compression limits, self contacts, body contacts and friction after the
     elastic iterations. Contact features refresh every eight sweeps.
     The cost rises with this budget. Check residuals in the CSV.
+  * `grain 1.65 1.5 .065` selects directional bending, seam reinforcement
+    and progressive resistance. The first number scales rigidity for
+    bending across a hinge perpendicular to the lengthwise grain.
+    The second multiplies rigidity at a stitched panel boundary.
+    Both multipliers must be positive. The last number is a nonnegative
+    cubic coefficient in inverse radians squared. The default is
+    `grain 1 2 0`. Place this option after `coupled` or `refine`.
   * `mesh 8` specifies the number of segments across one panel, between
     6 and 32. Each hem has twice this count. Per-node belt stiffness is
     scaled inversely so total stiffness stays constant. This changes
@@ -245,3 +252,20 @@ experimental patterns. Start with `examples/sewn/cuff-fit.txt`.
 At 132 Hz, compare ticks 0, 114 and 228 for frames 397, 416 and 435.
 Filtering on frame number alone can mix in the five following substeps.
 For the orbit hold tick 228 while changing only the camera.
+
+## Directional bending study
+
+The direction comes from each adjacent paper triangle. For an edge of
+length L and crosswise component dx the warp weight is (dx/L)². Average
+both sides of a seam and interpolate between the two flexural rigidities.
+For a signed angle θ, use C = θ + h θ³ with gradient (1 + 3h θ²) ∇θ.
+All angles share the same flat rest target. This changes resistance
+without imposing any preferred locations for creases. The separate
+unilateral angle limit and contact constraints still apply.
+
+Compare knee18.txt against knee24.txt to isolate the rear intake. Compare
+knee24.txt against grain.txt to isolate the material law. The shaped.txt
+trial additionally changes thigh width, cuff, length, yoke, damping and
+friction. Treat its results as a combined trial. Check all 427 samples
+for peak strain, clearance, crossings and excessive hinge angles. Record
+tick 228 separately. Run with the same footwear in all four cases.

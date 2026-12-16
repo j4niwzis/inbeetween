@@ -20,6 +20,14 @@ void angle_gradient() {
       r[i] = r[i] + dir * 1.e-6;
       auto fd = (dihedral(r, edge).radians - dihedral(l, edge).radians) / 2.e-6;
       check(std::abs(fd - dot(dir, a.gradient[i])) < 1.e-7);
+      auto energy_coord = [&](const Points& x) {
+        auto [theta, g] = dihedral(x, edge);
+        return bend_constraint(theta, .065, g);
+      };
+      auto gradient = a.gradient;
+      bend_constraint(a.radians, .065, gradient);
+      double nonlinear = (energy_coord(r) - energy_coord(l)) / 2.e-6;
+      check(std::abs(nonlinear - dot(dir, gradient[i])) < 1.e-7);
     }
 }
 void fold_projection() {
@@ -176,6 +184,34 @@ void grading() {
     return sew_panels(read(input), Pose{});
   };
   auto base = pattern("");
+  auto wool = pattern("coupled 192 0.70 grain 1.65 1.5 .065 skin");
+  auto& m = wool.design.material;
+  check(m.warp_bend == 1.65 && m.seam_bend == 1.5 && m.hardening == .065);
+  check(pattern("skin").cloth.fitting == wool.cloth.fitting);
+  for (auto& f : base.cloth.folds) {
+    check(f.warp_share >= 0 && f.warp_share <= 1);
+    check(bend_scale(base.design.material, f) == (f.seam ? 2 : 1));
+  }
+  // The actual cut is tapered. Test exact axes with two rectangular swatches.
+  for (bool rotated : {false, true}) {
+    UV u = rotated ? UV{0, 1} : UV{1, 0}, v = rotated ? UV{-1, 0} : UV{0, 1};
+    Assembly patch{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, -1, 0}},
+                   {element({0, 1, 2}, {UV{}, u, v}, 0), element({1, 0, 3}, {u, UV{}, UV{-v.x, -v.y}}, 0)}};
+    patch.finish(.33);
+    check(patch.folds.size() == 1);
+    check(bend_scale(m, patch.folds.front()) == (rotated ? 1 : 1.65));
+    patch.folds.front().seam = true;
+    check(bend_scale(m, patch.folds.front()) == (rotated ? 1 : 1.65) * 1.5);
+  }
+  for (auto invalid : {"grain 0 1 0", "grain 1 -2 0", "grain 1 2 -.1", "grain x"}) {
+    bool rejected = false;
+    try {
+      pattern(invalid);
+    } catch (const std::invalid_argument&) {
+      rejected = true;
+    }
+    check(rejected);
+  }
   auto joint = pattern("coupled 192 0.60 skin");
   check(joint.design.material.coupled && joint.design.material.refinement == 192);
   check(joint.design.material.minimum_ratio == .6 && !base.design.material.coupled);

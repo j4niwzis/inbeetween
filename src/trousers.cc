@@ -118,6 +118,12 @@ inline Design read(std::istream& s) {
       throw std::invalid_argument("Invalid refinement");
     m.validate();
   }
+  if ((s >> std::ws).peek() == 'g') {
+    std::string option;
+    if (!(s >> option >> m.warp_bend >> m.seam_bend >> m.hardening) || option != "grain")
+      throw std::invalid_argument("Invalid grain parameters");
+    m.validate();
+  }
   if ((s >> std::ws).peek() == 'm') {
     std::string option;
     if (!(s >> option >> c.divisions) || option != "mesh" || c.divisions < 6 || c.divisions > 32)

@@ -22,6 +22,8 @@ struct Fold {
   std::array<unsigned, 4> id;
   double factor;
   bool seam;
+  // Squared projection of the direction across the hinge onto the warp.
+  double warp_share = .5;
 };
 struct Textile {
   // Areal mass [kg/m2], membrane moduli [N/m], flexural rigidity [N m].
@@ -32,11 +34,15 @@ struct Textile {
   int refinement = 0;
   bool coupled = false;
   double minimum_ratio = .70;
+  double warp_bend = 1, seam_bend = 2, hardening = 0;
   void validate() const {
+    for (double d : {warp_bend, seam_bend})
+      if (!std::isfinite(d) || d <= 0)
+        throw std::invalid_argument("Invalid directional rigidity");
     for (double d : {density, crosswise, lengthwise, shear, bending, skin})
       if (!std::isfinite(d) || d <= 0)
         throw std::invalid_argument("Invalid textile");
-    for (double d : {friction, self_friction, damping})
+    for (double d : {friction, self_friction, damping, hardening})
       if (!std::isfinite(d) || d < 0)
         throw std::invalid_argument("Invalid friction or damping");
     if (!(minimum_ratio > 0 && minimum_ratio <= 1) || (coupled && refinement == 0))
@@ -65,7 +71,7 @@ struct Assembly {
     inv.resize(fitting.size());
     struct Half {
       unsigned start, opposite, panel;
-      double length, area;
+      double length, area, warp;
       int count;
     };
     std::map<std::pair<unsigned, unsigned>, Half> edges;
@@ -76,7 +82,9 @@ struct Assembly {
         inv.at(a) += density * t.area / 3;
         auto p = t.paper[i], q = t.paper[(i + 1) % 3];
         auto l = std::hypot(p.x - q.x, p.y - q.y);
-        auto [it, first] = edges.try_emplace(std::minmax(a, b), Half{a, c, t.panel, l, t.area, 1});
+        double warp = (p.x - q.x) / l;
+        warp *= warp;
+        auto [it, first] = edges.try_emplace(std::minmax(a, b), Half{a, c, t.panel, l, t.area, warp, 1});
         if (first)
           continue;
         auto& e = it->second;
@@ -84,7 +92,7 @@ struct Assembly {
           throw std::invalid_argument("Inconsistent seam winding");
         if (std::abs(e.length - l) > 1.e-6)
           throw std::invalid_argument("Unequal seam lengths");
-        folds.push_back({{a, b, c, e.opposite}, l * l / (t.area + e.area), e.panel != t.panel});
+        folds.push_back({{a, b, c, e.opposite}, l * l / (t.area + e.area), e.panel != t.panel, .5 * (e.warp + warp)});
       }
     }
     for (auto& m : inv) {
@@ -124,6 +132,17 @@ inline void membrane(Points& x, const std::vector<double>& inv, const Element& t
   auto u = interpolate(x, t.face, t.u), v = interpolate(x, t.face, t.v);
   auto g = [&](int i) { return u * t.v[i] + v * t.u[i]; };
   project(x, inv, t.face, {g(0), g(1), g(2)}, dot(u, v), 1 / (fabric.shear * t.area * dt2), lambda[2]);
+}
+inline double bend_scale(const Textile& t, const Fold& edge) {
+  return std::lerp(1., t.warp_bend, edge.warp_share) * (edge.seam ? t.seam_bend : 1.);
+}
+// C(theta) = theta + h * theta^3. Project its exact derivative so the
+// rest tangent stays unchanged while concentrated folds cost more energy.
+inline double bend_constraint(double angle, double h, std::array<Vector, 4>& gradient) {
+  double b = h * angle * angle;
+  for (auto& g : gradient)
+    g = g * (1 + 3 * b);
+  return angle * (1 + b);
 }
 struct Angle {
   double radians;
@@ -450,8 +469,9 @@ inline cloth::State step(const Assembly& a, const Textile& fabric, const cloth::
       for (unsigned k = 0; k < a.folds.size(); ++k) {
         auto& edge = a.folds[k];
         auto [angle, g] = dihedral(x, edge);
-        double compliance = 1 / (edge.factor * fabric.bending * (edge.seam ? 2 : 1) * dt2);
-        project(x, inv, edge.id, g, angle, compliance, bend[k]);
+        double compliance = 1 / (edge.factor * fabric.bending * bend_scale(fabric, edge) * dt2);
+        double value = bend_constraint(angle, fabric.hardening, g);
+        project(x, inv, edge.id, g, value, compliance, bend[k]);
         // Finite thickness limits curvature before the signed angle wraps.
         constexpr double limit = fold_limit;
         if (fabric.coupled)
