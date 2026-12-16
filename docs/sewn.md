@@ -281,3 +281,24 @@ lower-leg allowance. These are exploratory patterns.
 Run `python3 tools/bench/sewn_report.py run1/physics.csv run2/physics.csv`
 to compare complete runs. The tool also reports the separate snapshot
 at tick 228. It rejects missing ticks and nonfinite measurement values.
+
+## Width and front knee length
+
+Use rise.txt as the common control. The new cuts keep the same material,
+waist, hem, footwear and pose. They are experiments, not approved fits.
+
+* ease40.txt and ease80.txt add 40 and 80 mm to the circumference of
+  each leg at rows 12 through 18. Both panels gain half the increase.
+  The outside edge takes 70% of the added panel width. The allowance
+  tapers in both directions. Check clearance during dressing and descent.
+* arc36.txt keeps the original width. Increasing each front knee arc
+  from 28 to 36 mm adds 16 mm lengthwise at the centre of the kneecap.
+  The endpoints of the arcs stay fixed.
+
+Use `--divisions 8` with sewn_report.py to locate the peak yarn stretch
+and count the steps on which the front knee carries the peak. Use the
+actual mesh division count if a cut specifies one. Rows 19 through 23
+are the knee region, in the same order as fold_zones in sewn.cc.
+The reported peak is a single triangle per step. A peak in one region
+does not measure the mean strain elsewhere. Check zero clearance ticks
+separately from cloth self-crossings.
