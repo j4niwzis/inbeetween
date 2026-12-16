@@ -356,3 +356,11 @@ The hip group includes the seat and lap. Rows 19–23 belong to the knee even
 when that material slides down the shin. The stretch peak and the bend limit
 are independent. Check the visible contour during descent and at full flexion
 even when every hinge is within tolerance.
+
+Use `short-thigh.txt` as a control for `straight-hem.txt`. Both use the
+ease80 width through row 31 and 7 mm of added thigh length. The straight
+hem keeps the width and offset of row 31 down to the free edge. This changes
+the opening from 396 to 434 mm. For an independent check of the front knee
+arc, change the last value on line 3 from 0.028 to 0.008 in a copy of each
+pattern. Compare the lateral contour at frames 416 and 423 as well as boot
+coverage at 435. These are experimental cuts.
