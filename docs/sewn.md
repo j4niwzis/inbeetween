@@ -62,6 +62,33 @@ build/desktop/sewn_study examples/sewn/sayeon.txt --fit 2>fit.csv |
 build/desktop/sewn_study examples/sewn/sayeon.txt --audit boots.txt 2>boots.csv
 ```
 
+### Automatic fold lines
+
+Use `--ink` in place of `--fit` for the same preview with lines in cloth valleys.
+
+```sh
+cmake --build build/desktop --target sewn_study folds_test
+ctest --test-dir build/desktop -R '^folds$' --output-on-failure
+build/desktop/sewn_study examples/sewn/sayeon.txt --ink 2>ink.csv |
+  ffmpeg -f rawvideo -s 960x640 -r 22 -pix_fmt rgba -i - -pix_fmt yuv420p -crf 13 ink.mp4
+```
+
+`inbetween.folds` fits the local change of the outward normal on the deformed
+one-ring of each vertex. It smooths curvature along the fold, then looks
+for maxima across it. Each triangle aligns the signs of its principal
+directions before interpolating the profile. The result gives ink, shadow
+and highlight weights. No frame number, camera, garment landmarks or UVs
+enter the fit. Changing the view only changes projection and visibility.
+
+The native preview uses the simulation mesh. Other renderers may supply
+a finer sampling surface for normals while retaining the original
+triangles for depth. Use metres for the positions. The thresholds in
+`folds::style` assume metre units and smoothing over neighbouring samples.
+Coarse triangulation and abrupt changes of surface curvature can split
+a stroke. This pass leaves the solver state and the stream format intact.
+
+### Shoe meshes
+
 By default the study builds closed shoes from sections. An optional text
 file after the mode replaces them with custom meshes. Supply left and right
 in order. Each starts with vertex and face counts, followed by XYZ triples

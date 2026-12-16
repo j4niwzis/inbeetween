@@ -92,6 +92,9 @@ struct Target {
     float light;
   };
   void tri(Point A, Point B, Point C, int mat, int edges) {
+    shade_triangle(A, B, C, mat, edges, [](unsigned color, float, float, float) { return color; });
+  }
+  void shade_triangle(Point A, Point B, Point C, int mat, int edges, const auto& shade) {
     Vec3 a = A.p, b = B.p, c = C.p;
     float ax = b.x - a.x, ay = b.y - a.y, bx = c.x - a.x, by = c.y - a.y;
     float det = ax * by - ay * bx;
@@ -116,7 +119,7 @@ struct Target {
           continue;
         float l = A.light * w + B.light * u + C.light * v;
         int band = (l > -.29f) + (l > .16f) + (l > .83f);
-        unsigned color = palette[mat][band];
+        unsigned color = shade(palette[mat][band], w, u, v);
         if ((options.wire) && (((edges & 1) && v < .085f) || ((edges & 2) && u < .085f)))
           color = 0x70f3d9;
         px.put(i, rgb(color));

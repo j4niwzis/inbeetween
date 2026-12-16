@@ -43,7 +43,7 @@ target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/articulation.cc src/skinning.cc src/human.cc src/profile.cc src/upper_body.cc src/tissue.cc src/actuation.cc src/motion.cc src/reach.cc
   src/geometry.cc src/cloth.cc src/tailoring.cc src/trousers.cc src/wardrobe.cc src/skeleton.cc src/garment.cc src/bake.cc src/archive.cc
   src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
-  src/raster.cc src/tensor.cc src/differentiation.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
+  src/raster.cc src/folds.cc src/tensor.cc src/differentiation.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
 add_executable(inbetween)
 target_link_libraries(inbetween PRIVATE arm)
 target_sources(inbetween PRIVATE FILE_SET CXX_MODULES FILES ui/editor.cc ui/controls.cc ui/page.cc)
@@ -54,6 +54,9 @@ enable_testing()
 add_executable(cloth_test tests/cloth.cc)
 target_link_libraries(cloth_test PRIVATE arm)
 add_test(NAME cloth COMMAND cloth_test)
+add_executable(folds_test tests/folds.cc)
+target_link_libraries(folds_test PRIVATE arm)
+add_test(NAME folds COMMAND folds_test)
 add_executable(tailoring_test tests/tailoring.cc)
 target_link_libraries(tailoring_test PRIVATE arm)
 add_test(NAME tailoring COMMAND tailoring_test)

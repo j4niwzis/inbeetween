@@ -2,6 +2,7 @@
 #include <cstdio>
 import std;
 import inbetween.raster;
+import inbetween.folds;
 import inbetween.math;
 import inbetween.trousers;
 
@@ -40,7 +41,8 @@ Control load(const char* path, const char* footwear) {
   }
   return {std::make_shared<Suit>(sew_panels(std::move(design), keys[0].value)), Recording<Pose>(std::move(keys))};
 }
-void preview(const Suit& suit, const cloth::State& s, double yaw, int smoothing, const Pose* fit = nullptr) {
+void preview(const Suit& suit, const cloth::State& s, double yaw, int smoothing, const Pose* fit = nullptr,
+             bool ink = false) {
   auto target = std::make_unique<ib::Target>();
   target->clear();
   auto& x = s.x;
@@ -131,13 +133,48 @@ void preview(const Suit& suit, const cloth::State& s, double yaw, int smoothing,
         {{float(480 + zoom * dot(r, right)), float(320 - zoom * dot(r, up)), float(1000 * dot(r, camera))},
          float(dot(normals[i], light))});
   }
+  std::vector<folds::Ridge> ridges;
+  std::vector<folds::Sample> field;
+  if (ink) {
+    std::vector<folds::Vector> positions, directions;
+    std::vector<std::vector<unsigned>> neighbours(x.size());
+    for (auto [a, b, c] : shape.surface.faces)
+      for (auto [i, j] : {std::pair{a, b}, std::pair{b, c}, std::pair{c, a}}) {
+        neighbours[i].push_back(j);
+        neighbours[j].push_back(i);
+      }
+    for (auto& row : neighbours) {
+      std::ranges::sort(row);
+      auto tail = std::ranges::unique(row);
+      row.erase(tail.begin(), tail.end());
+    }
+    for (auto v : x)
+      positions.push_back({float(v.x), float(v.y), float(v.z)});
+    for (auto v : normals)
+      directions.push_back({float(v.x), float(v.y), float(v.z)});
+    ridges.resize(x.size());
+    field.resize(x.size());
+    folds::analyze(positions, directions, neighbours, ridges, field);
+  }
   for (auto& t : shape.elements) {
     auto [a, b, c] = t.face;
     auto& p = target->projected;
     // Follow complete pattern rows so a sloping waist never cuts a trim triangle.
     auto row = (&t - shape.elements.data()) / (2 * suit.design.cut.divisions) % rows;
     int mat = (row == 0 || row == rows - 1) ? 1 : 0;
-    target->tri(p[a], p[b], p[c], mat, 0);
+    if (ink) {
+      auto paint = folds::triangle(ridges, field, a, b, c);
+      target->shade_triangle(p[a], p[b], p[c], mat, 0, [paint](unsigned color, float w, float u, float v) {
+        auto mark = paint(w, u, v);
+        auto channel = [&](unsigned shift, float dark) {
+          float value = float((color >> shift) & 255) + 10 * mark.light;
+          return unsigned(std::lerp(std::lerp(value, dark, .48f * mark.shadow), dark, mark.ink)) << shift;
+        };
+        return channel(16, 10) | channel(8, 17) | channel(0, 34);
+      });
+    } else {
+      target->tri(p[a], p[b], p[c], mat, 0);
+    }
   }
   target->stroke();
   auto& px = target->px.rgba;
@@ -218,9 +255,10 @@ void audit(int tick, const Suit& suit, const cloth::State& s, const Pose& pose) 
 } // namespace
 int main(int argc, char** argv) {
   if (argc < 2 || argc > 4)
-    throw std::invalid_argument("Expected pattern [--compare|--fit|--audit|--stream] [footwear]");
+    throw std::invalid_argument("Expected pattern [--compare|--fit|--ink|--audit|--stream] [footwear]");
   auto mode = std::string_view(argc >= 3 ? argv[2] : "--audit");
-  bool fit = mode == "--fit", compare = mode == "--compare", stream = mode == "--stream";
+  bool ink = mode == "--ink";
+  bool fit = mode == "--fit" || ink, compare = mode == "--compare", stream = mode == "--stream";
   if (!fit && !compare && !stream && mode != "--audit")
     throw std::invalid_argument("Unknown mode");
   auto c = load(argv[1], argc == 4 ? argv[3] : nullptr);
@@ -241,7 +279,7 @@ int main(int argc, char** argv) {
     auto display = [&](double angle) {
       if (compare)
         preview(suit, state, angle, 0);
-      preview(suit, state, angle, 3, fit ? &pose : nullptr);
+      preview(suit, state, angle, 3, fit ? &pose : nullptr, ink);
     };
     if ((compare || fit) && k % 6 == 0)
       display(0);
