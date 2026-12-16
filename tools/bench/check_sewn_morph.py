@@ -43,3 +43,17 @@ except ValueError:
     pass
 else:
     raise AssertionError("Invalid panel accepted")
+
+# The cuff follows a lifted foot even when the whole actor moves in Z.
+rim = np.array([[-1., 35., 0., 1.], [1., 35., 0., 1.]])
+pose = np.array([straight, straight], dtype=float)
+pose[0, :, 0], pose[1, :, 0] = -.12, .12
+rim_x = pose[:, 2] + [0., .14, -.035]
+on = np.array([[1., 0., 0.], [1., 0., 0.]])
+move = cuff_target(rim_x, rim, pose, on)
+assert (move[:, 1] < 0).all() and (move[:, 2] > 0).all()
+lift = np.array([[[0., 0., .076]], [[0., 0., .022]]])
+np.testing.assert_allclose(move, cuff_target(rim_x + lift[:, 0], rim, pose + lift, on))
+np.testing.assert_allclose(cuff_target(rim_x, rim, pose, on, amount=0), 0)
+np.testing.assert_allclose(cuff_target(rim_x, rim, pose, 0 * on), 0)
+print("Independent ankle lifts and disabled cuff OK")

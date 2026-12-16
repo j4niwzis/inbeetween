@@ -140,9 +140,25 @@ def cuff_target(x, uv, joints, effect, radius=.079, lift=.010, amount=.26):
     rim = np.cos(u)[:, None] * outward + np.sin(u)[:, None] * (1.07 * forward - .18 * vertical)
     target = centre[i] + (35. - row[:, None]) * .026 * shin[i] + radius * rim
     delta = (target - x) * w[:, None]
-    # Lift the toe side of the hem, leaving the back on the boot.
+    # Follow the ankle as the heel lifts. Ease out the excess drop
+    # over the instep through the last six rows of the pattern.
     hem = np.clip((row - 29.) / 6., 0, 1)
-    delta[:, 2] += effect[:, 0] * (amount / .26) * hem * hem * np.clip(.133 - x[:, 2], 0, .068) * .66
+    ank = joints[i, 2, 2]
+    rest = ank + .010 + .012 * np.cos(u) - .009 * np.sin(u)
+    rise = np.clip(rest - x[:, 2] - delta[:, 2], 0, .079)
+    # Distribute the turn over a continuous patch of cloth. A lift on
+    # the rim alone rolls the free edge back onto the adjacent row.
+    ankle_rel = x - joints[i, 2]
+    reach_f = ankle_rel @ forward
+    toe = np.clip((reach_f - .045) / .12, 0, 1)
+    toe = toe * toe * (3 - 2 * toe)
+    near = np.clip((row - 25.) / 6., 0, 1)
+    near = near * near * (3 - 2 * near)
+    low = np.clip((.110 - ankle_rel[:, 2]) / .135, 0, 1)
+    ease = near * low * low * (3 - 2 * low)
+    gain = effect[:, 0] * min(amount / .26, 1.)
+    delta += (gain * toe * ease)[:, None] * (.045 * vertical - .068 * forward)
+    delta[:, 2] += gain * (1. - toe) * hem * (2 - hem) * rise
     # Tailor the lateral ease around the outside of a flexed knee.
     centreline = joints[i, 1] + np.clip((row - 21.) / 14., 0, 1)[:, None] * (
         joints[i, 2] - joints[i, 1]
