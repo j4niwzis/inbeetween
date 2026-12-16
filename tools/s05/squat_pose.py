@@ -110,8 +110,7 @@ class Squat:
             )
             pts[:] = ((v - a[0, :, 3]) @ B) * 1000
 
-    def render(self, k, pants=None):
-        self.pants = pants
+    def action(self, k):
         if not 397 <= k <= 468:
             raise ValueError("S04 keys cover 397..468")
         a = self.keys[k - 397].copy()
@@ -123,6 +122,12 @@ class Squat:
             @ a[1, :, :3]
             * 1.055
         )
+        return a
+
+    def render(self, k, pants=None):
+        self.pants = pants
+        a = self.action(k)
+        B = a[0, :, :3]
         v, ms, tri, _, _ = rig.deform(k, a, self)
         if not np.array_equal(tri, idx):
             raise ValueError("S04 and S05 surface anchors no longer correspond")

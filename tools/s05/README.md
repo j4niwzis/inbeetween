@@ -49,3 +49,71 @@ bash tools/s05/sewn_review.sh OUT SEWN_EXECUTABLE FOOTWEAR_TXT MORPH_SO SURFACE_
 The two native libraries are built from tools/bench/sewn_morph.cc and tools/bench/surface_limit.cc. The review produces a 22 fps dual view, stills, the physical solver log and per-frame intersection counts. The upper count includes sleeves, hands and torso. It only measures their contact with the trousers. For a single input pair of body and cloth surfaces, use sewn_shot.py with --frame K. Input comes in the same binary format as sewn --stream.
 
 The rows of examples/sewn/standing.fold, half.fold and squat.fold correspond by index. Zero depth switches off an individual crease. Keep the same sign for its nonzero depths. Each knee blends three height fields at fixed points on the cloth between 42°, 96° and 153°. The material reads the signed displacements after collision checks. The silhouette adjustment and hem support have separate strengths. No per-frame vertex motion is stored. The static stroke anchors come from the two close-up views, so the back of the hair and jacket have fewer marks.
+
+## Native full-figure review
+
+The native target exposes the same suit and material to a C++ scene author.
+Build `illustration_review`, `illustration_test` and `sewn_study` in the
+desktop build. Run `ctest --test-dir build/desktop -R '^illustration$'`.
+The test uses synthetic panels and requires no actor assets.
+
+Import the four private inputs described above once. The importer uses the
+original Python rig to retarget joint keys, construct the two rest hands and
+attach strokes to the rest topology. It needs the reference `ink.so` and
+the packages in requirements.txt. The resulting local file contains a
+texture, bind mesh, weights, rest-space detail, anchors and joint controls.
+It contains no per-frame mesh samples. Reimport after changing the source
+rig, retargeting or stroke guides. The binary reader targets little-endian
+machines with 32-bit floats and 64-bit doubles.
+
+Run from the repository root with the desktop executables in `build/desktop`.
+
+```sh
+c++ -std=c++20 -O3 -fPIC -shared tools/s05/ink.cpp -o tools/s05/ink.so
+OPENBLAS_NUM_THREADS=1 python3 -B tools/s05/import_squat.py build/suit.ib
+bash tools/s05/native_review.sh build/preview build/desktop/sewn_study \
+    "$FOOTWEAR_TXT" build/desktop/illustration_review build/suit.ib
+```
+
+The last command needs only the two C++ executables, the data and FFmpeg.
+It writes a dual view, physics.csv and check.csv. For a single frame, pass
+the frame number as the second argument to illustration_review and feed
+exactly that frame's body and cloth on standard input. Output is packed
+RGB24, 1408 by 800. The stream contains no time stamps. The caller must
+match each sample to the correct joint keys. The full sequence starts at
+397 and advances by one frame per pair of meshes.
+
+### Authoring from code
+
+Link the native `arm` library. The following code draws two views of one
+pose. The leg pose and solver sample may also come directly from the
+application. Distances are in metres in world space. Bind coordinates
+and elbow controls use millimetres. Guide depths use millimetres.
+
+```cpp
+import std;
+import inbetween.illustration;
+
+auto views(std::istream& source, std::istream& solver) {
+  using namespace ib::illustration;
+  auto take = load_take(source);
+  auto legs = load_legs("examples/wardrobe", take.first, int(take.track.size()));
+  auto sample = read_sample(solver);
+  Scene scene(std::move(take), sample, load_patterns("examples/sewn"));
+  scene.style.cuff_radius = .079;
+  scene.patterns[2][0].mm *= .85;
+  auto pose = scene.action(397);
+  auto frame = scene.evaluate(pose, 397, sample, legs.front(), .10);
+  return std::array{scene.draw(frame, {47}), scene.draw(frame, {92})};
+}
+```
+
+Keep one Scene while panel order is unchanged. Evaluation returns the
+posed actor, garment mesh, accepted relief, normals, lighting and contact
+counts. Drawing reuses these data at any azimuth. Each view is a 760 by
+800 RGB image. The full example in review.cc crops 28 columns per edge.
+For a different character use the lower-level `ib::drape::Drape` API with
+your own posed upper and lower surfaces. Its panel chart currently expects
+four ordered 35-row trouser panels. The S04 actor adaptor assumes this
+particular 22-joint model and its sleeve loops. The separate S05 film
+timeline, rain, close-up cameras and gesture authoring remain in Python.

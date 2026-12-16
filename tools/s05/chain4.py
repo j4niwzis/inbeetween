@@ -47,7 +47,7 @@ def setup(p, w, tr):
     return loops
 
 
-def solve(a, frame, side, bones, p, w, ms, action=None):
+def solve(a, frame, side, bones, p, w, ms, action=None, joints_only=False):
     P = lambda i: a[i, :, 3] * 1e3
     R = lambda i: a[i, :, :3] * 1e3
     j = 7 + 4 * side
@@ -93,6 +93,8 @@ def solve(a, frame, side, bones, p, w, ms, action=None):
     local = p[ids] - bones[j + 1]
     frac = smooth((45 - local[:, 2]) / 90)
     J = Rotation.from_matrix(r2 @ r1.T).as_rotvec()
+    if joints_only:
+        return S, E, W, r1 @ r2.T, J, r2[:, 0], ax
     base = local @ ms[j, :, :3].T
     end = local @ ms[j + 1, :, :3].T
     adj = (end @ r2) @ r1.T

@@ -67,7 +67,7 @@ def render(f):
     return deform(f, act[f - 541])
 
 
-def deform(f, a, action=None):
+def controls(f, a, action=None, joints_only=False):
     """Same rest topology and material coordinates across shots."""
 
     P = lambda i: a[i, :, 3] * 1e3
@@ -100,7 +100,7 @@ def deform(f, a, action=None):
         limb(4, 5, pos, h + R(1) @ [0, 10, -103], R(207), 1.57)
     hh = []
     for side in [0, 1]:
-        hh.append(solve(a, f, side, bones, p, w, ms, action))
+        hh.append(solve(a, f, side, bones, p, w, ms, action, joints_only))
         j = 7 + 4 * side
         k = 241 + 27 * side
         j += 7
@@ -110,6 +110,11 @@ def deform(f, a, action=None):
         limb(j + 1, j + 2, P(k + 1), foot, R(k + 1), 1.92)
         obj(j + 2, foot, R(k + 7) @ np.diag([1.86, 1.95, 1.87]))
         ms[j + 3] = ms[j + 2]
+    return ms, rot, hh
+
+
+def deform(f, a, action=None):
+    ms, rot, hh = controls(f, a, action)
     pts = features @ ms.transpose(0, 2, 1).reshape(-1, 3)
     # Move only free hair and outer tips. Ramp out at the roots.
     wind = np.sin(f * 0.129) + 0.29 * np.sin(0.217 * f + 0.5)
