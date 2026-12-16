@@ -41,7 +41,7 @@ target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/math.cc src/timeline.cc src/simulation.cc src/checkpoint.cc src/history.cc src/time.cc
   src/topology.cc src/atlas.cc src/binding.cc src/ring_surface.cc src/distance.cc src/collision.cc src/exchange.cc src/constraints.cc
   src/articulation.cc src/skinning.cc src/human.cc src/profile.cc src/upper_body.cc src/tissue.cc src/actuation.cc src/motion.cc src/reach.cc
-  src/geometry.cc src/skeleton.cc src/garment.cc src/bake.cc src/archive.cc
+  src/geometry.cc src/cloth.cc src/tailoring.cc src/trousers.cc src/wardrobe.cc src/skeleton.cc src/garment.cc src/bake.cc src/archive.cc
   src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
   src/raster.cc src/tensor.cc src/differentiation.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
 add_executable(inbetween)
@@ -51,6 +51,12 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_options(inbetween PRIVATE -fconstexpr-steps=100000000)
 endif()
 enable_testing()
+add_executable(cloth_test tests/cloth.cc)
+target_link_libraries(cloth_test PRIVATE arm)
+add_test(NAME cloth COMMAND cloth_test)
+add_executable(tailoring_test tests/tailoring.cc)
+target_link_libraries(tailoring_test PRIVATE arm)
+add_test(NAME tailoring COMMAND tailoring_test)
 add_executable(differentiation_test tests/differentiation.cc)
 target_link_libraries(differentiation_test PRIVATE arm)
 add_test(NAME differentiation COMMAND differentiation_test)
@@ -152,6 +158,10 @@ else()
   target_link_libraries(arena_test PRIVATE arm)
   add_test(NAME arena COMMAND arena_test)
   set_tests_properties(arena PROPERTIES TIMEOUT 30)
+  add_executable(sewn_study EXCLUDE_FROM_ALL tools/bench/sewn.cc)
+  target_link_libraries(sewn_study PRIVATE arm)
+  add_executable(wardrobe_study EXCLUDE_FROM_ALL tools/bench/wardrobe.cc)
+  target_link_libraries(wardrobe_study PRIVATE arm)
   add_executable(motion_study EXCLUDE_FROM_ALL tools/bench/motion.cc)
   target_link_libraries(motion_study PRIVATE arm)
   add_executable(actuation_study EXCLUDE_FROM_ALL tools/bench/actuation.cc)
