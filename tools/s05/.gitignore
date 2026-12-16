@@ -1,0 +1,4 @@
+assets/
+*.so
+__pycache__/
+*.mp4
