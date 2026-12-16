@@ -108,10 +108,34 @@ struct Brush {
       });
     }
   }
+  // Estimate the valley depth under a 58 mm chord. Opposing samples
+  // cancel a local slope. Use only the cloth connected to this anchor.
+  double relief(Mark m) const {
+    int a = int(m.index);
+    double sum[2]{}, weight[2]{};
+    for (int i = 0; i < g.n; ++i) {
+      if (dist[i] >= .058)
+        continue;
+      auto delta = g.x[i] - g.x[a];
+      auto across = dot(delta, m.across);
+      auto w = sat(1 - std::abs(dot(delta, m.along)) / .019) * sat(1 - std::abs(std::abs(across) - .029) / .015);
+      int side = across > 0;
+      sum[side] += w * dot(delta, g.normal[a]);
+      weight[side] += w;
+    }
+    // A one-sided patch at an open edge cannot provide a full chord.
+    if (weight[0] == 0 || weight[1] == 0)
+      return 1.;
+    auto depth = .5 * (sum[0] / weight[0] + sum[1] / weight[1]);
+    double t = sat((depth - .0015) / .006);
+    double confidence = sat(std::min(weight[0], weight[1]));
+    return std::lerp(1., .30 + .70 * t * t * (3 - 2 * t), confidence);
+  }
   double trace(Mark m) {
     int a = int(m.index);
-    double length = .125 + .060 * sat(g.curv[a] / 23), width = .012 + .025 * sat(g.curv[a] / 24);
+    double length = .085 + .060 * sat(g.curv[a] / 23), width = .008 + .020 * sat(g.curv[a] / 24);
     distance(a);
+    double strength = relief(m);
     std::fill(seen.begin(), seen.end(), false);
     queue.clear();
     auto visit = [&](int i) {
@@ -121,6 +145,14 @@ struct Brush {
       auto cut = std::max({0., (.68 - dot(g.normal[i], g.normal[a])) * 2.4, (dist[i] - length) * 24,
                            (std::abs(dot(p, g.normal[a])) - .024) * 32});
       double u = dot(p, m.along) / length, v = dot(p, m.across) / width;
+      // A tangent plane can cover a whole cylinder even though its
+      // valley stops near the anchor. Taper along the measured crease
+      // as its curvature or principal direction stops agreeing.
+      double alignment = sat(std::abs(dot(m.across, g.dir[i])));
+      double score = sat(g.curv[i] / std::max(3., .55 * g.curv[a]));
+      double agreement = alignment * alignment * score;
+      double travel = sat(std::abs(u) * 1.6);
+      cut += travel * travel * (3 - 2 * travel) * (1 - agreement) * .78;
       uv[i] = {u, v, cut};
       if (std::abs(u) < 1.2 && std::abs(v) < 1.6 && cut < 1) {
         seen[i] = true;
@@ -140,7 +172,7 @@ struct Brush {
       g.each(i, visit);
     }
     double t = sat(((hi - lo) * length - .035) / .05);
-    return m.alpha * t * t * (3 - 2 * t);
+    return strength * m.alpha * t * t * (3 - 2 * t);
   }
 };
 extern "C" int fold_strokes(int n, const int* row, const int* edges, const V* x, const V* normals, const V* direction,

@@ -48,6 +48,7 @@ struct Block {
   int divisions = base_columns;
   bool anatomical = false;
   bool rounded = false;
+  bool redistribute = false;
   bool staggered = false;
   double thigh_length = 0, shin_length = 0, seat_ease = 0, knee_intake = 0, side_intake = 0;
 };
@@ -150,6 +151,11 @@ inline Design read(std::istream& s) {
       if (!(s >> option) || option != "rounded")
         throw std::invalid_argument("Invalid knee profile");
       c.rounded = true;
+      if ((s >> std::ws).peek() == 's') {
+        if (!(s >> option) || option != "spread")
+          throw std::invalid_argument("Invalid knee redistribution");
+        c.redistribute = true;
+      }
     }
   }
   while (s >> k) {
@@ -344,7 +350,7 @@ inline void loft(Skin& s, unsigned part, int count, std::initializer_list<Sectio
   }
 }
 inline void mannequin(Skin& s, const std::array<Skin, 2>& shoes, const Pose& pose, Vector h, Vector x, Vector y,
-                      Vector pelvis, bool rounded = false) {
+                      Vector pelvis, bool rounded = false, bool redistribute = false) {
   auto compress = [](double v) {
     constexpr double width = .011;
     if (v <= -width)
@@ -406,6 +412,22 @@ inline void mannequin(Skin& s, const std::array<Skin, 2>& shoes, const Pose& pos
       double low = (a * da + b * db) / radius, lateral = (b * da - a * db) / radius;
       double squeeze = std::min(.50 * shift, .60 * radius);
       auto widened = (wb * da - wa * db) * (lateral * .20 * squeeze / (radius * radius));
+      if (redistribute) {
+        // Keep the joint end fitted to the patella. Moving the rest of
+        // each section away from contact allows a shallower compression.
+        // Recover the lost cross-sectional area in the transverse axis
+        // up to a bounded increase in width.
+        auto w = std::clamp(norm(bone) * r.height / .115, 0., 1.);
+        auto mix = w * w * (3 - 2 * w);
+        // The opposite end sits inside the pelvis or the boot.
+        // Do not move those attachment rings when the knee closes.
+        auto end = std::clamp((1. - r.height) / .32, 0., 1.);
+        mix *= end * end * (3 - 2 * end);
+        double loss = std::min(.20 * shift / radius, .18);
+        double expansion = std::lerp(.20 * squeeze / radius, std::min(.15, loss / (1 - loss)), mix);
+        squeeze = std::lerp(squeeze, loss * radius, mix);
+        widened = (wb * da - wa * db) * (lateral * expansion / radius);
+      }
       auto curved = p + n * (shift - squeeze * (1 + low)) + widened;
       double t = std::clamp((radius - .010) / .020, 0., 1.);
       return flat + (curved - flat) * (t * t * (3 - 2 * t));
@@ -502,7 +524,7 @@ inline Drive drive(const Suit& suit, Pose pose) {
   for (auto b : suit.belt)
     d.supports.push_back({b.id, h + x * b.x + y * b.y + pelvis * c.rise, c.elastic * base_columns / c.divisions});
   if (c.anatomical) {
-    mannequin(d.skin, suit.design.shoes, pose, h, x, y, pelvis, c.rounded);
+    mannequin(d.skin, suit.design.shoes, pose, h, x, y, pelvis, c.rounded, c.redistribute);
     return d;
   }
   auto add = [&](Vector p, double r, Vector tangent) { d.body.push_back({p, r, axis(tangent)}); };

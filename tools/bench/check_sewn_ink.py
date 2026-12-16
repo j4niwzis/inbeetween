@@ -32,8 +32,8 @@ class Folds(unittest.TestCase):
             self.direction,
             self.curv,
             self.f,
-            np.ones(34),
-            np.zeros(34),
+            np.ones(len(self.x)),
+            np.zeros(len(self.x)),
             [1, 1, 1],
             prev,
         )
@@ -66,6 +66,47 @@ class Folds(unittest.TestCase):
             c, history = self.frame(history)
         self.assertEqual(len(history), 0)
         self.assertFalse(c[:, 10:].any())
+
+    def test_taper(self):
+        # Same central peak, with a valley extending both ways.
+        self.curv[:17] = 9.0
+        self.curv[8] = 15.0
+        continuous, _ = self.frame()
+        self.direction[11:17] = [1.0, 0.0, 0.0]
+        turned, _ = self.frame()
+        self.curv[11:17] = 0.0
+        self.direction[11:17] = [0.0, 1.0, 0.0]
+        ended, _ = self.frame()
+        # The core remains, but unsupported ends receive a higher cutoff.
+        for short in (turned, ended):
+            np.testing.assert_array_equal(short[0], continuous[0])
+            self.assertTrue(np.all(short[1, 12:19:3] > continuous[1, 12:19:3]))
+
+    def test_depth(self):
+        # Identical local directions on three strips connected across a trough.
+        line = self.graph[:17, :17]
+        self.x = np.tile(self.x[:17], (3, 1))
+        self.x[:, 1] = np.repeat([0.0, 0.029, -0.029], 17)
+        self.normal = np.tile([0.0, 0.0, 1.0], (51, 1))
+        self.direction = np.tile([0.0, 1.0, 0.0], (51, 1))
+        self.curv = np.zeros(51)
+        self.curv[:17] = 9.0
+        self.curv[8] = 15.0
+        self.graph = sparse.bmat(
+            [
+                [line, sparse.eye(17), sparse.eye(17)],
+                [sparse.eye(17), line, None],
+                [sparse.eye(17), None, line],
+            ],
+            format="csr",
+        )
+        shallow, _ = self.frame()
+        self.x[17:, 2] = 0.009
+        deep, _ = self.frame()
+        self.assertGreater(shallow[0, 18], deep[0, 18] + 0.5)
+        self.x[:, 2] += 0.1 * self.x[:, 1]
+        sloped, _ = self.frame()
+        np.testing.assert_allclose(deep[0, 18], sloped[0, 18], atol=1.0e-6)
 
     def test_invalid_indices(self):
         _, prev = self.frame()

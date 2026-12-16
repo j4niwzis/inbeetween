@@ -255,6 +255,41 @@ void grading() {
     }
   }
   check(changed);
+  auto spread = pattern("fit .038 .040 .018 refine 48 skin rounded spread");
+  check(spread.design.cut.redistribute && !rounded.design.cut.redistribute);
+  check(spread.cloth.fitting == rounded.cloth.fitting);
+  auto full = drive(spread, deep).skin;
+  check(full.faces == curved.faces && full.region == curved.region);
+  // Integrate closed triangle shells separately. The proxy sections
+  // overlap at the joints and their sum would count that overlap twice.
+  auto volume = [](const Skin& skin, unsigned part) {
+    double sum = 0;
+    for (unsigned i = 0; i < skin.faces.size(); ++i)
+      if (skin.region[i] == part) {
+        auto [a, b, c] = skin.faces[i];
+        sum += dot(skin.x[a], cross(skin.x[b], skin.x[c]));
+      }
+    return std::abs(sum) / 6;
+  };
+  auto straight = deep;
+  for (auto& leg : straight.legs) {
+    leg.knee = leg.hip - Vector{0, 0, norm(leg.hip - leg.knee)};
+    leg.ankle = leg.knee - Vector{0, 0, std::hypot(.35, .22)};
+  }
+  auto rest = drive(spread, straight).skin;
+  for (unsigned part : {1u, 2u}) {
+    double reference = volume(rest, part);
+    check(volume(full, part) > volume(curved, part));
+    check(volume(full, part) > .88 * reference && volume(full, part) < 1.05 * reference);
+  }
+  for (unsigned i = 0; i < full.faces.size(); ++i)
+    for (auto j : full.faces[i]) {
+      int region = full.region[i];
+      if (region == 1 || region == 2)
+        check(dot(full.x[j] - knee, normal) * (region == 1 ? 1 : -1) >= .009 - 1.e-10);
+      else
+        check(full.x[j] == curved.x[j]);
+    }
   auto fitted = pattern("fit .038 .040 .018 refine 48");
   check(base.design.material.refinement == 0 && fitted.design.material.refinement == 48);
   check(fitted.cloth.fitting == base.cloth.fitting);
@@ -366,8 +401,9 @@ void grading() {
       if (unique.contains(t.face[k]))
         check(std::abs(t.paper[k].y - base.cloth.elements[i].paper[k].y - .078) < 1.e-10);
   }
-  for (auto str : {"fit -.02 0 0", "fit 0 0 .1", "mesh 0", "mesh 33", "latticeX", "knee -.001", "knee .051",
-                   "dart -.01", "dart .031", "dart x", "skin roundedX", "refine -1", "fit 0 .02 0 refine -2"}) {
+  for (auto str :
+       {"fit -.02 0 0", "fit 0 0 .1", "mesh 0", "mesh 33", "latticeX", "knee -.001", "knee .051", "dart -.01",
+        "dart .031", "dart x", "skin roundedX", "skin rounded spreadX", "refine -1", "fit 0 .02 0 refine -2"}) {
     bool caught = false;
     try {
       pattern(str);

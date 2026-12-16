@@ -433,3 +433,42 @@ float edge = min(room - slope, room + 5.f*slope);
 
 Positive edge values are inside the shadow. Filtering affects internal
 marks only. Judge the outside silhouette separately.
+
+### Spreading compressed sections
+
+Use `examples/sewn/spread.txt` as a matched control for `rounded.txt`.
+The additional `spread` keyword after `skin rounded` changes the collision
+surface only. The knee, ankle, hip, paper pattern, clearance and material
+parameters are identical. Distribute more of the contact correction as
+motion away from the contact plane, reduce the compression of each ring
+and widen the orthogonal axis by at most 15%. Blend to the original
+rounded profile at the patella over 115 mm and at the opposite attachment
+over the last 32% of each segment. This leaves the ends inside the pelvis
+and boot in their previous positions.
+
+For a diagnostic, integrate the oriented tetrahedra of each closed limb
+shell separately and compare its absolute volume to the first sample.
+Adjacent shells overlap at joints. These ratios describe proxy deformation
+and do not estimate the volume of a person. Across the 72 supplied poses
+the minimum ratios for left thigh, left calf, right thigh and right calf were
+94%, 94%, 91% and 93% respectively. The original rounded profile gave 81%,
+77%, 73% and 72%. Check waistband strain, contact and silhouettes as well
+as the volume ratios when fitting a different pose sequence.
+
+### Stroke support
+
+The tracer reduces the reach of a tangent-plane stroke as curvature
+weakens or its principal direction changes. The absolute dot product
+makes the taper insensitive to the sign of a principal direction.
+For the overall size, measure relief across the fold with two weighted
+samples centred 29 mm to either side of the anchor. Only vertices within
+58 mm along the connected cloth can contribute. Average the two offsets
+along the anchor normal to reduce sensitivity to a local slope. Attenuate
+shallow marks with a smooth transition between 1.5 and 7.5 mm of depth.
+When one side is missing, keep the directional taper alone.
+
+For a render comparison on a single sample, zero the last 27 floats of
+each copied face record to disable tapered marks. To inspect just the marks
+against a constant tone, use constant facing, full visibility, zero ridge
+intensity, zero valley and zero curvature shading fields on the trousers.
+Keep the world-space stroke data from the original sample in this pass.
