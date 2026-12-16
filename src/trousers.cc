@@ -249,6 +249,12 @@ inline Suit sew_panels(Design design, Pose first) {
                      front * std::lerp(c.waist_y, c.anatomical ? .139 : .112, w) * std::sin(theta * .5), c.rise - drop};
           Vector leg{side * (leg_x + std::lerp(radius, leg_x, std::clamp((12. - j) / 3, 0., 1.)) * std::cos(theta)),
                      front * radius * std::sin(theta), c.rise - drop * .938};
+          // Wide cuts can place the two distinct inseams on the same
+          // point just below the shared crotch. Start them on their own
+          // sides with room for contact during the first fitting step.
+          // This changes only the initial guess, never the sewn metric.
+          if (j > crotch)
+            leg.x = side * std::max(side * leg.x, 1.5 * design.material.skin);
           a.fitting.push_back(center + top * (1 - u) + leg * u);
         }
       for (int j = 0; j < rows; j++)

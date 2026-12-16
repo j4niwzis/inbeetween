@@ -216,6 +216,14 @@ void grading() {
   check(joint.design.material.coupled && joint.design.material.refinement == 192);
   check(joint.design.material.minimum_ratio == .6 && !base.design.material.coupled);
   check(joint.design.cut.anatomical);
+  // The pattern is wide enough for the inner seams to touch at the
+  // centre plane. One shared crotch vertex must not fuse the legs below.
+  auto roomy = joint.design;
+  for (int j = crotch; j <= crotch + 3; ++j)
+    roomy.cut.layout[j].width = .347;
+  auto wide = sew_panels(roomy, Pose{});
+  auto& cloth_mesh = wide.cloth;
+  check(cloth::crossings(cloth_mesh.surface, {cloth_mesh.fitting, Points(cloth_mesh.fitting.size())}) == 0);
   auto actor = pattern("fit .038 .040 .018 refine 48 skin");
   auto body = drive(actor, actor.start);
   check(body.body.empty() && !body.skin.faces.empty() && body.skin.region.size() == body.skin.faces.size());
