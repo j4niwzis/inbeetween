@@ -475,14 +475,14 @@ Keep the world-space stroke data from the original sample in this pass.
 
 ### Wide trouser comparison
 
-Use `examples/sewn/wide59.txt` and `examples/sewn/wide53.txt` to isolate the
-effect of taper below the knee. Both use the same material, knee darts,
+Compare `wide59.txt`, `wide53.txt` and `wide52.txt` in `examples/sewn/` to isolate the
+effect of taper below the knee. All three use the same material, knee darts,
 body contacts and panel widths through row 22. The flat pattern measures
 66 cm around the thigh at row 12 and 63.7 cm around the knee at row 21.
-The narrower cut takes equal amounts from both edges of each panel,
-reaching 53 cm around the hem at rows 34–35. The control measures 59 cm.
+The narrower cuts take equal amounts from both edges of each panel,
+reaching 53 cm and 52 cm around the hem at rows 34–35. The control measures 59 cm.
 
-Run both through the same dressing step with separated inseams. Compare
+Run all three through the same dressing step with separated inseams. Compare
 frames 416, 423 and 435 at 92°, 47° and 10° for lateral bulges below the
 knee, heel clearance and fabric resting on the shoe. Inspect crossings
 during descent as well as at the final pose. These are experimental cuts.
