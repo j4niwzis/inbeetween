@@ -486,3 +486,30 @@ Run all three through the same dressing step with separated inseams. Compare
 frames 416, 423 and 435 at 92°, 47° and 10° for lateral bulges below the
 knee, heel clearance and fabric resting on the shoe. Inspect crossings
 during descent as well as at the final pose. These are experimental cuts.
+
+### Editable crouch study
+
+Build tools/bench/sewn_morph.cc as a shared library as for sewn_ink.cc.
+Run python3 tools/bench/check_sewn_morph.py path/to/morph.so.
+Use examples/sewn/relaxed52.txt for the 63 / 60.7 / 52 cm pattern.
+Load examples/sewn/squat.fold using NumPy loadtxt with ndmin=2.
+
+Each guide describes two points (row, u), bow, width, and signed depth in
+millimetres. Rows run from waist 0 to hem 35. Around each leg u runs from
+0 at the outer seam to +8 across the front and -8 across the back.
+Bow and width are in row units. A negative depth makes a valley with a
+raised lip and a tapered ink mark. Positive depth raises the cloth.
+Each knee drives the blend from 72 to 153 degrees of flexion.
+
+Call sewn_morph.render_morph after contact-limited fairing with the original
+panel triangles, refined layers, hip/knee/ankle positions (left then right,
+Z up, metres), guides, Lines prepare and a callback returning vertex
+visibility for the sculpted garment. The trousers layer uses 37 floats per
+triangle. Pass it to draw_kernel(path) with width, height, RGB, depth,
+projected vertices (x, y, depth, light, rim, visibility), face records,
+face count and material buffer before drawing outlines. RGB and material
+are bytes. Other buffers are contiguous float32.
+
+This preview changes the display surface only. Contacts limit each
+displacement. The solver evolves the original sewn cloth. Rendered stretch
+must be evaluated separately. The 435 turntable tests one pose.
