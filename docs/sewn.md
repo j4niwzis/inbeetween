@@ -142,6 +142,15 @@ and is responsible for jacket contacts.
     18 mm of intake at its midpoint. Joining them removes 36 mm along
     the centre of the back while retaining both side seam lengths.
     Values from 0 to .05 m are supported. Zero leaves the back uncut.
+  * `dart .012` removes 12 mm from each half of the transverse knee
+    seam at its two ends. This shortens both the side seam and inseam by
+    24 mm along the grain. The intake varies quadratically to zero at
+    the centre of each front and rear panel. The change tapers to zero
+    six rows above and below row 21. The paired cut edges are mirrored
+    and need horizontal chords (zero front and back offset at row 21).
+    Use 0 to 0.030 m after `knee` and before `coupled` or `refine`.
+    Zero is the default. The hem and initial fitting positions stay fixed
+    in the pattern. The simulated hem remains free.
   * `refine 96` adds 96 alternating sweeps of the principal stretch and
     compression limits, self contacts, body contacts and friction after the
     elastic iterations. Contact features refresh every eight sweeps.

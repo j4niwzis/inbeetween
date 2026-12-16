@@ -285,6 +285,32 @@ void grading() {
   }
   double chord = bent.design.cut.layout[21].width;
   check(std::abs(removed - 4 * chord * .03 * (2. / 3) * (1. - 1. / (base_columns * base_columns))) < 1.e-10);
+  // At both knee notches, take in 12 mm from each half of the paper.
+  // The cut must leave the centre of each panel and the dressing pose alone.
+  auto dart = pattern("fit .038 .040 .018 knee .03 dart .012 refine 48 lattice");
+  check(dart.cloth.fitting == bent.cloth.fitting);
+  unsigned checked = 0;
+  for (unsigned i = 0; i < dart.cloth.elements.size(); ++i) {
+    auto& a = bent.cloth.elements[i];
+    auto& b = dart.cloth.elements[i];
+    check(a.face == b.face && a.panel == b.panel);
+    auto row = i / (2 * base_columns) % rows;
+    for (unsigned j = 0; j < 3; ++j) {
+      auto id = b.face[j];
+      check(b.paper[j].x == a.paper[j].x);
+      double delta = b.paper[j].y - a.paper[j].y;
+      if (row < 15 || row >= 27)
+        check(delta == 0);
+      if (id / (base_columns + 1) != 21)
+        continue;
+      auto col = id % (base_columns + 1);
+      double u = 2. * col / base_columns - 1;
+      check(std::abs(delta - (row == 20 ? -.012 : .012) * u * u) < 1.e-10);
+      ++checked;
+    }
+  }
+  check(checked >= 2 * (base_columns + 1));
+  check(pattern("dart .012 mesh 12").cloth.elements.size() == 4 * 35 * 24);
   auto drive0 = drive(fitted, fitted.start);
   auto fine = pattern("fit .038 .040 .018 refine 48 mesh 12");
   auto tension = [](const Drive& d) {
@@ -310,7 +336,7 @@ void grading() {
         check(std::abs(t.paper[k].y - base.cloth.elements[i].paper[k].y - .078) < 1.e-10);
   }
   for (auto str : {"fit -.02 0 0", "fit 0 0 .1", "mesh 0", "mesh 33", "latticeX", "knee -.001", "knee .051",
-                   "refine -1", "fit 0 .02 0 refine -2"}) {
+                   "dart -.01", "dart .031", "dart x", "refine -1", "fit 0 .02 0 refine -2"}) {
     bool caught = false;
     try {
       pattern(str);

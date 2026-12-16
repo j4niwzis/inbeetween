@@ -48,7 +48,7 @@ struct Block {
   int divisions = base_columns;
   bool anatomical = false;
   bool staggered = false;
-  double thigh_length = 0, shin_length = 0, seat_ease = 0, knee_intake = 0;
+  double thigh_length = 0, shin_length = 0, seat_ease = 0, knee_intake = 0, side_intake = 0;
 };
 struct Design {
   Textile material;
@@ -105,6 +105,11 @@ inline Design read(std::istream& s) {
     std::string option;
     if (!(s >> option >> c.knee_intake) || option != "knee" || !(c.knee_intake >= 0 && c.knee_intake <= .05))
       throw std::invalid_argument("Invalid back knee intake");
+  }
+  if ((s >> std::ws).peek() == 'd') {
+    std::string option;
+    if (!(s >> option >> c.side_intake) || option != "dart" || !(c.side_intake >= 0 && c.side_intake <= .03))
+      throw std::invalid_argument("Invalid knee side intake");
   }
   if ((s >> std::ws).peek() == 'c') {
     std::string option;
@@ -179,6 +184,8 @@ inline Suit sew_panels(Design design, Pose first) {
   auto& c = design.cut;
   int columns = c.divisions;
   constexpr int knee = 21, seat = 5;
+  if (c.side_intake > 0 && (c.layout[knee].front != 0 || c.layout[knee].back != 0))
+    throw std::invalid_argument("Knee darts require horizontal knee chords");
   // Stagger the interior samples so the long diagonals do not meet at
   // alternating four- and eight-valent vertices. Keep all boundary and
   // shaped seam samples exactly where the pattern maker placed them.
@@ -242,8 +249,8 @@ inline Suit sew_panels(Design design, Pose first) {
             // pieces meet. Add ease over the kneecap without increasing
             // the side or inseam length. Keep one shared row after sewing.
             bool yoke = front < 0 && c.seat_ease > 0;
-            bool shaped = front > 0 && c.knee_ease > 0;
-            bool intake = front < 0 && c.knee_intake > 0;
+            bool shaped = front > 0 && (c.knee_ease > 0 || c.side_intake > 0);
+            bool intake = front < 0 && (c.knee_intake > 0 || c.side_intake > 0);
             auto uv = [&](int k) {
               int row = j + k / 2, col = i + k % 2;
               auto flat = paper[row][col];
@@ -263,6 +270,13 @@ inline Suit sew_panels(Design design, Pose first) {
                     (j < knee ? -1. : 1.) * reach * c.knee_intake * 4 * t * (1 - t) / std::hypot(line.width, line.back);
                 flat.x -= h * line.back;
                 flat.y += h * line.width;
+              }
+              if (c.side_intake > 0) {
+                // Reflected edges shorten both longitudinal seams equally.
+                // Keep the front and back centre lengths and the hem intact.
+                double side_distance = 2 * fraction(row, col) - 1;
+                double reach = std::max(0., 1 - std::abs(row - knee) / 6.);
+                flat.y += (j < knee ? -1. : 1.) * reach * c.side_intake * side_distance * side_distance;
               }
               if (yoke) {
                 double t = fraction(row, col);
