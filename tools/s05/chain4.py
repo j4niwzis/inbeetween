@@ -99,9 +99,9 @@ def solve(a, frame, side, bones, p, w, ms):
 
 def cuff(side, hand, pose, verts, loop, start):
     ids, pos, S, E, W, x, y, z = pose
-    v, tri, tag = hand
+    v, tri, tag, coords = hand
     # palm and fingers use the actual IK elbow direction
-    nv = len(v) - 17 * 36
+    nv = len(v)
     v = v[:nv].copy()
     tri = tri[tri.max(1) < nv]
     tag = tag[:nv]
@@ -154,4 +154,9 @@ def cuff(side, hand, pose, verts, loop, start):
             join(base + 36 * (len(rings) - 1) + np.arange(36), start + np.arange(40) * ref % 40),
         )
     )
-    return np.vstack([v, *rings]), alltri, np.r_[tag, tones]
+    return (
+        np.vstack([v, *rings]),
+        alltri,
+        np.r_[tag, tones],
+        np.vstack([coords, np.tile([0, 95], (len(tones), 1))]),
+    )

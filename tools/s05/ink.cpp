@@ -103,6 +103,24 @@ extern "C" void raster(int w, int h, int nt, Vert* v, V* rest, Tri* tt, byte_t* 
           continue;
         }
         o.c = texel(tex, 4096, 4096, o.u, o.v);
+        // Treat the eye opening as a region of the face itself, including
+        // the corners and lash line. It writes the same depth as the cheek.
+        float X = abs(o.r.x), Z = o.r.z;
+        if (X > 7 && X < 43 && Z > 383 && Z < 414 && o.r.y > 13 &&
+            abs(o.r.y - (39.65f - .0118f * X * X + .16f * (Z - 397))) < 6.4f) {
+          o.id = 1;
+          float u = (40.f - X) / 28.3f;
+          if (u > 0 && u < 1) {
+            float taper = powf(sinf(3.14159265f * u), .65f);
+            float v = (4.55f + (399.7f - 4.9f * u - Z) / taper) / 11.9f;
+            if (v >= 0 && v <= 1) {
+              o.id = o.r.x > 0 ? 4 : 5;
+              o.u = u;
+              o.v = v;
+            }
+          }
+          continue;
+        }
         if (o.r.z > 310 && o.r.z < 355 && abs(o.r.x) < 26 && o.r.y > -30 && o.c.x < 56)
           o.id = 10;
         else if (o.r.z > 285 && o.c.x > o.c.y + 6 && o.c.x > 70)
@@ -115,24 +133,24 @@ extern "C" void raster(int w, int h, int nt, Vert* v, V* rest, Tri* tt, byte_t* 
   }
 }
 const V ink = {12, 10, 22};
-V eye(G p, float gaze, float close) {
+// Keep the iris round in camera space. Eyelids and occlusion still
+// come from the deforming three-dimensional mesh.
+V eye(G p, int x, int y, const float* pupil, float close) {
   float u = p.u, v = p.v, ax = abs(u - .5f) * 2;
-  float d = hypotf((u - (p.id == 4 ? .56f : .49f) - gaze) * 2.34f, (v - .505f));
-  float lid = .222f + .075f * sq(ax) + .59f * close;
-  V c = mix({139, 119, 132}, {237, 221, 210}, smooth(.16, .66, v));
-  if (d < .465f) {
-    c = mix({19, 15, 32}, {83, 97, 126}, smooth(.32, .85, v));
-    c = mix(c, {7, 6, 16}, max(smooth(.36, .465, d), smooth(.25, .135, d)));
-    c = c + V{45, 43, 38} * (bell((d - .29f) * 25) * smooth(.51, .76, v));
-    c = mix(c, {255, 246, 233}, .96f * smooth(.063, .028, hypotf((u - .492f - gaze) * 2.3f, v - .421f)));
-    c = c + V{135, 135, 137} * smooth(.042, .012, hypotf((u - .606f - gaze) * 2.3f, v - .62f));
-  }
-  c = mix(c, {125, 86, 87}, .35f * smooth(.71, .91, v));
-  c = mix(c, ink, smooth(.83, .94, v));
-  c = mix(c, {9, 6, 16}, smooth(lid + .042f, lid - .008f, v));
-  return mix(c, {186, 139, 136}, smooth(lid - .103f, lid - .18f, v) * close);
+  float X = (x + .5f - pupil[0]) / pupil[2], Y = (y + .5f - pupil[1]) / pupil[3];
+  float d = hypotf(X, Y);
+  float lid = .153f + .115f * sq(ax) + .60f * close + .05f * (.5f - u);
+  V sclera = mix({139, 128, 139}, {226, 222, 215}, smooth(lid, lid + .38f, v));
+  V iris = mix({21, 19, 34}, {69, 80, 103}, smooth(-.62, .72, Y));
+  iris = mix(iris, {9, 8, 18}, max(smooth(.80f, .99f, d), smooth(.26f, .155f, d)));
+  iris = iris + V{10, 12, 16} * (smooth(.21, .5, Y) * bell((d - .59f) * 7));
+  iris = mix(iris, {150, 157, 166}, .60f * smooth(.12, .025, hypotf(X + .36f, Y + .02f)));
+  V c = mix(sclera, iris, smooth(1.03f, .94f, d));
+  c = mix(c, {19, 12, 27}, .73f * smooth(lid + .30f, lid + .08f, v));
+  c = mix(c, {73, 42, 51}, smooth(.85f, .995f, v) * .68f);
+  return mix(c, {14, 8, 19}, smooth(lid + .048f, lid - .007f, v));
 }
-extern "C" void paint(int w, int h, G* g, byte_t* rgb, float gaze, float close) {
+extern "C" void paint(int w, int h, G* g, byte_t* rgb, const float* pupils, float close) {
   float scale = w / 1280.f;
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) {
@@ -192,8 +210,11 @@ extern "C" void paint(int w, int h, G* g, byte_t* rgb, float gaze, float close) 
         float socket = bell((X - 25) * .056f) * bell((Z - 396) * .076f) * smooth(8, 28, q.y);
         float blush = bell((X - 28) * .059f) * bell((Z - 381) * .090f) * smooth(2, 27, q.y);
         // Treat the face as two planes under a broad fringe shadow.
+        float graphic = smooth(383, 396, Z) * smooth(423, 414, Z) * smooth(45, 34, X) * smooth(5, 20, q.y);
         float plane = smooth(-.23f, -.15f, l + .13f * n.z);
-        float mask = smooth(.41f, .51f, shadow + .52f * socket);
+        plane += (.87f - plane) * graphic;
+
+        float mask = smooth(.16f, .89f, shadow + .40f * socket);
         c = mix({173, 113, 120}, {246, 213, 196}, plane);
         c = mix(c, {116, 73, 91}, .24f * socket + .29f * mask);
         c = mix(c, {177, 85, 90}, .17f * blush);
@@ -201,6 +222,23 @@ extern "C" void paint(int w, int h, G* g, byte_t* rgb, float gaze, float close) 
         float hatchZ = Z - 386.f + .24f * (X - 26);
         c = mix(c, {112, 66, 79}, cheek * .26f * smooth(0, 2, hatchZ) * smooth(6, 4, hatchZ));
         c = mix(c, {255, 246, 214}, .74f * bell((Z - 378) * 1.25f) * bell((q.x - 3) * .65f) * smooth(42, 50, q.y));
+        if (q.y > 14 && X > 8 && X < 44 && Z > 386 && Z < 418) {
+          // Art-directed lid fold, shadow and tapered eyebrow.
+          float u = sat((40 - X) / 28.3f);
+          float xx = powf(sinf(3.1415926f * u), .65f);
+          float top = 399.7f - 4.9f * u + 4.55f * xx;
+          float root = Z - top;
+          float brow = 409.55f + .298f * (X - 25) - .014f * sq(X - 30);
+          float browband = smooth(9, 17, X) * smooth(42, 32, X);
+          c = mix(c, {74, 36, 55}, .31f * bell((root - 1.6f) * .42f) * xx);
+          c = mix(c, {74, 36, 55}, .70f * bell((root - 2.95f) * 2.34f) * xx);
+          c = mix(c, {34, 17, 29}, smooth(1.19f, .32f, abs(Z - brow)) * browband);
+          c = mix(c, {32, 18, 32}, .83f * bell(root * 1.41f) * smooth(.9f, .3f, u));
+          if (root < -6 && u > .25f)
+            line *= .28f;
+          if (root > 1.3f && X < 41 && Z < 417)
+            line *= .1f;
+        }
         if (q.y > 24 && X < 20 && Z > 342 && Z < 369) {
           float fill = bell((Z - 356) * .098f) * smooth(20, 12, X);
           c = mix(c, {241, 207, 190}, .94f * fill);
@@ -214,7 +252,7 @@ extern "C" void paint(int w, int h, G* g, byte_t* rgb, float gaze, float close) 
           c = c + V{33, 32, 31} * (bell((z + 2.35f) * 1.6f) * bell(X / 6.f));
         }
         c = c + V{8, 6, 6} * (rim * .6f);
-        line = max(line, crease * .68f);
+        line = max(line, crease * .68f * (Z > 385 && Z < 417 && X < 43 ? .13f : 1.f));
       } else if (id == 2) {
         float b = sat(.29f + l * .33f + .19f * smooth(.24, .33, l) + .13f * rim - .39f * dark);
         c = mix({7, 7, 18}, {44, 64, 96}, b);
@@ -222,21 +260,31 @@ extern "C" void paint(int w, int h, G* g, byte_t* rgb, float gaze, float close) 
         c = mix(c, {3, 3, 11}, sat(.54f * shadow + .6f * dark));
         line = max(line, crease * .94f);
       } else if (id == 4 || id == 5) {
-        c = eye(p, gaze, close);
-        line *= .73f;
+        c = eye(p, x, y, pupils + 4 * (id - 4), close);
+        line *= p.v > .62f ? .28f : .86f;
       } else if (id == 6) {
         c = mix({32, 8, 21}, {152, 41, 50}, smooth(-.4, .84, l));
         line *= .18f;
         c = c + V{96, 75, 58} * smooth(.74, .97, l);
       } else if (hand) {
-        float flat = smooth(-.22f, -.12f, l + .1f * n.z);
-        c = mix({179, 119, 124}, {234, 198, 181}, flat);
-        if (p.tag > 1.75f)
-          c = mix({189, 129, 130}, {229, 186, 171}, flat);
+        float flat = smooth(-.11f, .24f, l + .1f * n.z);
+        c = mix({165, 105, 115}, {225, 188, 173}, flat);
+        float side = abs(p.u), tip = 1 - p.v;
+        float nail = powf(sq(sq(side / .72f)) + sq(sq((tip - 7.9f) / 5.68f)), .25f);
+        if (tip < 15) {
+          c = mix(c, {224, 173, 165}, smooth(1, .82, nail) * .43f);
+          c = mix(c, {98, 46, 57}, bell((nail - .974f) * 9.1f) * .39f);
+          c = mix(c, {255, 228, 201}, .53f * smooth(1.02f, .87f, nail) * smooth(4.2, 2.1, tip));
+        }
+        float joint = max(0.f, p.tag - 1.f);
+        if (tip > 15 && tip < 85)
+          c = mix(c, {108, 63, 73}, joint * .58f * smooth(1, .23, side));
+        if (tip > 90)
+          c = mix(c, {251, 226, 204}, smooth(.12, .48, joint) * .93f);
         c = mix(c, {78, 42, 52}, sat(.68f * dark + .46f * smooth(.28, .58, shadow)));
-        line = max(line, crease * .85f);
+        line = max(line, crease * .55f);
       } else {
-        float b = .16f + .24f * smooth(-.21, -.14, l) + .34f * smooth(.49, .54, l) + .10f * smooth(.88, .94, l);
+        float b = .16f + .24f * smooth(-.28, -.08, l) + .34f * smooth(.33, .55, l) + .10f * smooth(.81, .95, l);
         if (id == 9) {
           c = mix({70, 58, 65}, {211, 210, 175}, b);
         } else {
@@ -246,8 +294,16 @@ extern "C" void paint(int w, int h, G* g, byte_t* rgb, float gaze, float close) 
             c = c * .74f;
         }
         c = mix(c, ink, sat(.78f * dark + .52f * shadow));
-        if (id != 9)
-          c = c * .86f;
+        if (id != 9) {
+          c = c * .88f;
+          if (id == 3) {
+            float x = abs(q.x);
+            float seam = x - (91 + .19f * (q.z - 225) + .0015f * sq(q.z - 225));
+            float focus = bell((q.z - 254) / 43) * bell((q.y + 1) / 31);
+            c = mix(c, ink, focus * (.78f * bell(seam / 1.05f) + .23f * bell(seam / 4.7f)));
+            c = c + V{18, 22, 25} * (focus * bell((seam - 4.3f) / 1.9f));
+          }
+        }
         line = max(line, .88f * crease);
       }
       float hatch = sin((x * .55f + y * .83f) * 1.55f / scale + .6f * sin(y * .14f));

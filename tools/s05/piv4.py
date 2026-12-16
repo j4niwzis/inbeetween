@@ -22,12 +22,18 @@ def choose(a, f, right, elbow=None, only=False):
         d = L(H.T @ R(k)[:, 2], [-0.36, -0.105, 0.925], reach)
         b = L(H.T @ R(k)[:, 1], [0.05, 0.99, 0.22], smooth((f - 541) / 12))
         ax = H @ frame(d, b, 1)
-        bends = [[3, 8, 7], [6, 9, 6], [76, 80, 40], [80, 82, 37]]
-        sp = [-1, -1, -4, -7]
-        th = [-3, 13, 16, 5, 30]
+        # Close the two supporting fingers at slightly different times.
+        press = smooth((f - 558) / 28)
+        bends = [
+            [4 + 1.6 * press, 6, 6],
+            [5, 7 + 2 * press, 4],
+            [73 + 8 * press, 81, 42],
+            [78 + 7 * smooth((f - 551) / 31), 85, 40],
+        ]
+        sp = [1.3 - 1.6 * press, -2.0 + 1.6 * press, -4, -7]
+        th = [8 - 5 * press, 14, 13, 3, 31]
         if f <= 604:
-            th = [-5, 13, 16, 6, 30]
-            bends[2:] = [[82, 85, 44], [85, 89, 38]]
+            th = [14 - 6 * press, 18, 16, -4, 30]
     else:
         ax = B @ frame(
             [-0.16 if right else -0.13, 0.12, -1],

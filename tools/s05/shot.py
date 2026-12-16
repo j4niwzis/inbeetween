@@ -12,16 +12,32 @@ def ptr(a):
 
 
 tex = np.ascontiguousarray(Image.open(rig.D / "color.png").convert("RGB"), np.uint8)
-tt = np.ascontiguousarray(rig.triangles, dtype="f")
-rest = np.ascontiguousarray(rig.p, dtype="f")
+
+
+# Only the actor uses a fixed texture atlas. Build hand triangles and
+# intrinsic phalanx coordinates once, independently of the camera.
+def topology():
+    verts, _, tri, coords, jacket = rig.render(541)
+    actor = np.vstack([rig.triangles[jacket.keep], jacket.template])
+    body = len(actor)
+    assert np.array_equal(actor[:, :3], tri[:body])
+    hand = np.zeros((len(tri) - body, 10), np.float32)
+    hand[:, :3] = tri[body:]
+    hand[:, 3] = 4
+    hand[:, 4:] = coords[tri[body:]].reshape(-1, 6)
+    return np.vstack([np.asarray(actor, dtype="f"), hand]), len(verts), jacket
+
+
+tt, vertex_count, jacket = topology()
+rest = np.ascontiguousarray(jacket.rest, dtype="f")
 lens = rig.motion[:, 0]
-if tex.shape != (4096, 4096, 3) or tt.shape != (73120, 10) or not np.isfinite(tt).all():
+if tex.shape != (4096, 4096, 3) or tt.shape[1] != 10 or not np.isfinite(tt).all():
     raise ValueError("Invalid texture or topology")
 idx = tt[:, :3]
 if (
     idx.min() < 0
-    or idx.max() >= 39673
-    or not np.isin(tt[:, 3], [0, 1, 2, 3, 4]).all()
+    or idx.max() >= vertex_count
+    or not np.isin(tt[:, 3], [0, 3, 4]).all()
     or idx[tt[:, 3] != 4].max() >= len(rest)
     or not np.array_equal(idx, idx.astype(int))
 ):
@@ -69,7 +85,9 @@ def background(w, h, k):
 
 def geom(f, w=1920):
     h = 9 * w // 16
-    v, ms = rig.render(f)
+    v, ms, tri, _, _ = rig.render(f)
+    if not np.array_equal(tri, idx):
+        raise ValueError("Topology changed during shot")
     F = float(lens[f - 541]) * w / 36
     v[:, 2] *= -1
     v[:, 0] = w * 0.5 + F * v[:, 0] / v[:, 2]

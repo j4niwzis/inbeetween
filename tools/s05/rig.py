@@ -2,6 +2,9 @@
 
 from pathlib import Path
 import numpy as np
+from sockets import sculpt
+from functools import lru_cache
+from tailoring import Jacket
 from chain4 import setup, solve, cuff
 
 D = Path(__file__).resolve().parent / "assets"
@@ -19,6 +22,7 @@ if (
     raise ValueError("Expected the S05 model and motion for 541..738")
 if tr.ndim != 2 or tr.shape[1] != 3 or tr.min() < 0 or tr.max() >= len(p):
     raise ValueError("Check rest triangles")
+sculpt(p)
 act = motion[:, 2:].reshape(198, -1, 3, 4).astype(float)
 # preserve the original articulated gestures below the cuffs
 x, y, z = p.T
@@ -26,6 +30,17 @@ hands = ((w[:, 9] + w[:, 13] > 0.35) & (z < -32)) | ((w[:, 9] + w[:, 13] > 0.7) 
 hands |= (z < -14) & ((w[:, 8] + w[:, 9] + w[:, 12] + w[:, 13]) > 0.68)
 keep = ~hands[tr].any(1)
 tr = tr[keep]
+# Drop both former eye shells and their triangles before constructing normals.
+body = triangles[: len(tr)]
+if (
+    body.shape != (len(tr), 10)
+    or not np.array_equal(body[:, :3], tr)
+    or not np.isin(body[:, 3], [0, 1, 2, 3]).all()
+):
+    raise ValueError("Surface topology does not match the rig")
+use = ~np.isin(body[:, 3], [1, 2])
+triangles = body[use]
+tr = tr[use]
 w /= np.maximum(1e-8, w.sum(1, keepdims=True))
 features = np.einsum("ij,ik->ijk", w, np.column_stack([p, np.ones(len(p))])).reshape(len(p), -1)
 src = tr.reshape(-1)
@@ -34,6 +49,11 @@ num = np.bincount(src, minlength=len(p)) + np.bincount(dest, minlength=len(p))
 mask = (z < 262) & (num >= 4) & ((z > 0) | (z < -130))
 
 loops = setup(p, w, tr)
+
+
+@lru_cache(maxsize=1)
+def jacket_for(nverts):
+    return Jacket(p, tr, nverts, triangles)
 
 
 def smoothstep(t):
@@ -116,15 +136,23 @@ def render(f):
         ).T
         pts[mask] += 0.54 * (avg[mask] / num[mask, None] - pts[mask])
     outtr = [tr]
+    coords = [np.tile([0, 95], (len(p), 1))]
     tone = [z.copy()]
     for loop in loops:
         tone[0][loop] = 3.0
     for side, (pose, hand) in enumerate(hh):
-        v, t, tag = cuff(side, hand, pose, pts, loops[side], len(pts))
+        v, t, tag, local = cuff(side, hand, pose, pts, loops[side], len(pts))
         outtr.append(t)
+        coords.append(local)
         tone.append(tag)
         pts = np.vstack((pts, v))
     TT = np.vstack(outtr)
+    raw_n = len(pts)
+    jacket = jacket_for(raw_n)
+    pts, TT = jacket.skin(pts, TT, hh)
+    more = len(pts) - raw_n
+    tone.append(jacket.rest[raw_n:, 2])
+    coords.append(np.zeros((more, 2)))
     vn = np.zeros_like(pts)
     T = pts[TT]
     fn = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
@@ -134,4 +162,10 @@ def render(f):
             vn[:, i] += np.bincount(TT[:, j], weights=fn[:, i], minlength=len(pts))
     vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 0.00001)
     assert np.isfinite(pts).all()
-    return np.column_stack((pts * 0.001, vn, np.hstack(tone))).astype("f"), ms
+    return (
+        np.column_stack((pts * 0.001, vn, np.hstack(tone))).astype("f"),
+        ms,
+        TT,
+        np.vstack(coords),
+        jacket,
+    )

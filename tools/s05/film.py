@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 from shot import background, geom, lib, ptr
 import strokes
+from sockets import anchor
 
 
 def poses(n):
@@ -19,21 +20,38 @@ def poses(n):
     gaze = np.interp(
         held,
         [0, 18, 24, 55, 60, 98, 104, 144, 149, 215],
-        [-0.026, -0.026, 0, 0, 0.014, 0.014, 0.042, 0.042, 0.012, 0.012],
+        [-0.065, -0.065, -0.032, -0.032, -0.012, -0.012, 0.011, 0.011, -0.014, -0.014],
     )
     lid = np.interp(
         held,
         [0, 20, 28, 40, 68, 70, 102, 108, 124, 165, 208],
-        [0.12, 0.12, 0.02, 0, 0, 0, 0, 0.16, 0.03, 0.03, 0.08],
+        [0.23, 0.21, 0.09, 0, 0, 0, 0, 0.16, 0.03, 0.03, 0.08],
     )
     return k, gaze, lid
 
 
+def eyes(k, head, focal, gaze, lid):
+    # Mirror horizontal motion on the paired face regions. Project the iris
+    # centers from the same head transform and surface used by the skin.
+    def sample(sign, u, v):
+        x, y, z = head @ anchor(sign, u, v)
+        return np.array([960 - focal * x / z, 540 + focal * y / z])
+
+    width = np.linalg.norm(sample(1, 0.5, 0.5) - sample(-1, 0.5, 0.5))
+    a, b = (0.531, 0.594) if k < 605 else (0.559, 0.658)
+    centers = [sample(1, a + gaze, 0.526 + lid * 0.18), sample(-1, b - gaze, 0.52 + lid * 0.18)]
+    aspect = (0.94, 0.99) if k < 605 else (0.99, 0.87)
+    return np.array(
+        [[*c, width * 0.125 * aspect[i], width * 0.131] for i, c in enumerate(centers)], "f"
+    )
+
+
 def paint(params, base, lines):
     k, gaze, lid = params
-    g, v, _, _ = geom(k, 1920)
+    g, v, ms, focal = geom(k, 1920)
     im = base.copy()
-    lib.paint(1920, 1080, ptr(g), ptr(im), ct.c_float(gaze), ct.c_float(lid))
+    patch = eyes(k, ms[5], focal, gaze, lid)
+    lib.paint(1920, 1080, ptr(g), ptr(im), ptr(patch), ct.c_float(lid))
     lib.draw(1920, 1080, ptr(v), ptr(g), ptr(im), len(lines), ptr(lines))
     return cv2.resize(im, (1280, 720), interpolation=cv2.INTER_AREA)
 
