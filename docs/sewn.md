@@ -269,3 +269,15 @@ trial additionally changes thigh width, cuff, length, yoke, damping and
 friction. Treat its results as a combined trial. Check all 427 samples
 for peak strain, clearance, crossings and excessive hinge angles. Record
 tick 228 separately. Run with the same footwear in all four cases.
+
+Use seat10.txt and shin65.txt with knee18.txt to isolate yoke depth and
+lower-leg allowance. The rise.txt trial starts from grain.txt and raises
+the front paper coordinate at the centre waist by 30 mm in the downward
+pattern axis, tapering to zero at the crotch and side seams. This shortens
+the front rise without pinning a vertex or modifying the collision body.
+The soft.txt trial also changes the bending parameters and adds 10 mm of
+lower-leg allowance. These are exploratory patterns.
+
+Run `python3 tools/bench/sewn_report.py run1/physics.csv run2/physics.csv`
+to compare complete runs. The tool also reports the separate snapshot
+at tick 228. It rejects missing ticks and nonfinite measurement values.
