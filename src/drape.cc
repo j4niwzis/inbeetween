@@ -246,8 +246,11 @@ struct Tree {
       keys.push_back(key(v.x, d.x) | (key(v.y, d.y) << 1) | (key(v.z, d.z) << 2));
     }
     std::sort(ids.begin(), ids.begin() + f.size(), [&](int a, int b) { return keys[a] < keys[b]; });
+    // Padding must not replicate a real triangle down every empty branch.
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    constexpr Box empty{{inf, inf, inf}, {-inf, -inf, -inf}};
     for (int j = 0; j < size; j++)
-      boxes[j + size] = query[std::max(0, ids[j])];
+      boxes[j + size] = ids[j] < 0 ? empty : query[ids[j]];
     for (int j = size - 1; j > 0; j--)
       boxes[j] = combine(boxes[2 * j], boxes[2 * j + 1]);
   }
@@ -264,7 +267,10 @@ struct Contacts {
   const Obstacle& upper;
   double clearance;
   int limit(const Points& x, const Points& goal, Scalars& weights, const Obstacle* other = nullptr) const {
-    Tree self(x, goal, faces);
+    return limit(Tree(x, goal, faces), x, goal, weights, other);
+  }
+  int limit(const Tree& self, const Points& x, const Points& goal, Scalars& weights,
+            const Obstacle* other = nullptr) const {
     auto& t = other ? other->tree : self;
     return surface::restrict_surface(
         int(faces.size()), x.data(), goal.data(), faces.data(), self.query.data(), t.size,
@@ -296,18 +302,12 @@ struct Contacts {
 struct Fold {
   double fit, cuff, height;
 };
-std::vector<Fold> evaluate(const std::vector<Chart>& uv, const Patterns& patterns, const Legs& pose, double strength) {
+// The chart and guides determine three fixed relief fields. Only their blend depends on the pose.
+using Fields = std::array<std::vector<morph::Sample>, 3>;
+Fields prepare_fields(const std::vector<Chart>& uv, const Patterns& patterns, double strength) {
+  Fields fields;
   require(patterns[0].size() == patterns[1].size() && patterns[1].size() == patterns[2].size(),
           "Unmatched fold guides");
-  std::array<double, 2> bend;
-  for (int k = 0; k < 2; k++) {
-    auto [a, b, c] = pose[k];
-    auto thigh = b - a, shin = c - b;
-    require(finite(a) && finite(b) && finite(c) && length(thigh) > 1e-8 && length(shin) > 1e-8, "Invalid leg");
-    bend[k] = std::acos(std::clamp(dot(unit(thigh), unit(shin)), -1., 1.)) * 180 / std::numbers::pi;
-  }
-  std::vector<morph::Sample> mix(uv.size()), sample(uv.size());
-  std::vector<Fold> out(uv.size());
   std::vector<int> sign(patterns[0].size());
   for (int stage = 0; stage < 3; stage++) {
     auto& pat = patterns[stage];
@@ -319,10 +319,28 @@ std::vector<Fold> evaluate(const std::vector<Chart>& uv, const Patterns& pattern
       if (g.mm != 0)
         sign[j] = g.mm > 0 ? 1 : -1;
     }
+    auto& sample = fields[stage];
+    sample.resize(uv.size());
     double full[] = {1, 1};
     require(
         !morph::sewn_morph(int(uv.size()), uv.data(), int(pat.size()), pat.data(), full, 0, 1, strength, sample.data()),
         "Invalid guide");
+  }
+  return fields;
+}
+std::vector<Fold> blend(const std::vector<Chart>& uv, const Fields& fields, const Legs& pose) {
+  std::array<double, 2> bend;
+  for (int k = 0; k < 2; k++) {
+    auto [a, b, c] = pose[k];
+    auto thigh = b - a, shin = c - b;
+    require(finite(a) && finite(b) && finite(c) && length(thigh) > 1e-8 && length(shin) > 1e-8, "Invalid leg");
+    bend[k] = std::acos(std::clamp(dot(unit(thigh), unit(shin)), -1., 1.)) * 180 / std::numbers::pi;
+  }
+  std::vector<morph::Sample> mix(uv.size());
+  std::vector<Fold> out(uv.size());
+  for (int stage = 0; stage < 3; stage++) {
+    auto& sample = fields[stage];
+    require(sample.size() == uv.size(), "Invalid fold field");
     for (std::size_t i = 0; i < uv.size(); i++) {
       double angle = bend[uv[i].side > 0], mid = ramp(42, 96, angle), deep = ramp(96, 153, angle);
       double w = std::array{1 - mid, mid - deep, deep}[stage];
@@ -340,6 +358,9 @@ std::vector<Fold> evaluate(const std::vector<Chart>& uv, const Patterns& pattern
               .014 * std::tanh((2.72 * m.displacement + .63 * m.valley) / .014)};
   }
   return out;
+}
+std::vector<Fold> evaluate(const std::vector<Chart>& uv, const Patterns& patterns, const Legs& pose, double strength) {
+  return blend(uv, prepare_fields(uv, patterns, strength), pose);
 }
 V cuff_delta(V x, Chart uv, const Legs& pose, double weight, Style style) {
   auto [side, row, c, s] = uv;
@@ -478,8 +499,13 @@ class Drape {
     require(field.size() == uv.size() && iterations >= 0, "Invalid field");
     return graph.smooth(std::move(field), iterations);
   }
+  Fields prepare(const Patterns& patterns, double strength) const { return prepare_fields(uv, patterns, strength); }
   Drawing evaluate(const Surface& raw, const Surface& lower, const Surface& upper, const Legs& pose,
                    const Patterns& patterns, Style style = {}) const {
+    return evaluate_prepared(raw, lower, upper, pose, prepare(patterns, style.strength), style);
+  }
+  Drawing evaluate_prepared(const Surface& raw, const Surface& lower, const Surface& upper, const Legs& pose,
+                            const Fields& fields, Style style) const {
     require(raw.points.size() == std::size_t(count) && raw.faces.size() == original.size(), "Panel count changed");
     for (std::size_t i = 0; i < original.size(); i++)
       require(std::ranges::equal(original[i].id, raw.faces[i].id), "Panel order changed");
@@ -489,7 +515,7 @@ class Drape {
                 style.cuff_strength >= 0 && style.cuff_strength <= 1 && style.clearance >= 0 &&
                 std::isfinite(style.clearance),
             "Invalid fit");
-    auto folds = drape::evaluate(uv, patterns, pose, style.strength);
+    auto folds = blend(uv, fields, pose);
     Obstacle body(lower), actor(upper);
     Contacts contact{graph, second.faces, body, actor, style.clearance};
     // Separate broad fitting from relief so contacts cannot leave detached strokes.
@@ -514,9 +540,10 @@ class Drape {
     for (std::size_t i = 0; i < x.size(); i++)
       out.displacement.push_back(dot(q[i] - x[i], broad[i]));
     Scalars weights(x.size(), 1);
-    out.self = contact.limit(q, q, weights);
-    out.lower = contact.limit(q, q, weights, &body);
-    out.upper = contact.limit(q, q, weights, &actor);
+    Tree final_tree(q, q, second.faces);
+    out.self = contact.limit(final_tree, q, q, weights);
+    out.lower = contact.limit(final_tree, q, q, weights, &body);
+    out.upper = contact.limit(final_tree, q, q, weights, &actor);
     out.cloth = {std::move(q), second.faces};
     shade(out);
     return out;

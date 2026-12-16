@@ -104,13 +104,25 @@ struct Box {
   }
 };
 static_assert(sizeof(V) == 3 * sizeof(double) && sizeof(Face) == 3 * sizeof(int) && sizeof(Box) == 6 * sizeof(double));
-extern "C" int restrict_surface(int na, const V* x, const V* goal, const Face* a, const Box* query, int count,
-                                const V* y, const V* end, const Face* b, const Box* tree, const int* ids,
-                                double* weights, int same, double clearance) {
+template <bool Self>
+int traverse(int na, const V* x, const V* goal, const Face* a, const Box* query, int count, const V* y, const V* end,
+             const Face* b, const Box* tree, const int* ids, double* weights, double clearance) {
   int touched = 0;
-  for (int i = 0; i < na; i++) {
+  for (int rank = 0; rank < (Self ? count : na); ++rank) {
+    int i = Self ? ids[rank] : rank;
+    if (i < 0)
+      continue;
     Tri t({x, goal}, a[i]);
-    int stack[64] = {1}, depth = 1;
+    int stack[64], depth = 0;
+    if constexpr (Self) {
+      // The right siblings on this path partition all later leaves.
+      // Each unordered pair is visited once, even with padding or equal Morton keys.
+      for (int node = count + rank; node > 1; node /= 2)
+        if (node % 2 == 0)
+          stack[depth++] = node + 1;
+    } else {
+      stack[depth++] = 1;
+    }
     while (depth) {
       int node = stack[--depth];
       if (!query[i].overlaps(tree[node]))
@@ -121,9 +133,9 @@ extern "C" int restrict_surface(int na, const V* x, const V* goal, const Face* a
         continue;
       }
       int j = ids[node - count];
-      if (j < 0 || (same && i >= j))
+      if (j < 0)
         continue;
-      if (same) {
+      if constexpr (Self) {
         bool adjacent = false;
         for (int p : a[i].id)
           for (int q : b[j].id)
@@ -131,17 +143,26 @@ extern "C" int restrict_surface(int na, const V* x, const V* goal, const Face* a
         if (adjacent)
           continue;
       }
-      double fraction = allowed(t, Tri({y, end}, b[j]), clearance);
+      // Preserve the original axis evaluation order independently of spatial order.
+      Tri u({y, end}, b[j]);
+      double fraction = Self && i > j ? allowed(u, t, clearance) : allowed(t, u, clearance);
       if (fraction >= 1)
         continue;
       ++touched;
       for (int p : a[i].id)
         weights[p] = lo(weights[p], fraction);
-      if (same)
+      if constexpr (Self)
         for (int q : b[j].id)
           weights[q] = lo(weights[q], fraction);
     }
   }
   return touched;
+}
+extern "C" int restrict_surface(int na, const V* x, const V* goal, const Face* a, const Box* query, int count,
+                                const V* y, const V* end, const Face* b, const Box* tree, const int* ids,
+                                double* weights, int same, double clearance) {
+  if (same)
+    return traverse<true>(na, x, goal, a, query, count, y, end, b, tree, ids, weights, clearance);
+  return traverse<false>(na, x, goal, a, query, count, y, end, b, tree, ids, weights, clearance);
 }
 } // namespace ib::surface

@@ -154,6 +154,15 @@ the solver feed. Changing the cut or the physical motion requires a new
 binding. The graph plans output slots, excluding heap storage owned by
 meshes and image vectors.
 
+The first solver sample supplies the chart for the retained fold basis.
+The player prepares three relief fields and blends them using the current
+leg angles. Replacing the guides or editing their strength rebuilds the
+fields. Cuff and camera edits reuse them. No pose trajectory is cached.
+
+The display contact pass visits each unordered pair of cloth triangles
+at most once in spatial order, preserving face order for the separating axis test.
+The final self and body checks share one tree for the finished surface.
+
 Run from the repository root after importing the suit. This path runs the
 solver and the renderer in one process. It emits packed RGB24 on stdout
 and the contact report on stderr. Append a frame number after the footwear

@@ -43,6 +43,52 @@ Surface panels() {
   }
   return s;
 }
+// Compare with all independent pairs in original face order. Include tied
+// spatial keys, shared corners, coincident surfaces and partial displacements.
+void check_self_contacts() {
+  using namespace ib::surface;
+  std::mt19937 rng(189);
+  std::uniform_real_distribution<double> offset(-.9, .9);
+  for (int count : {1, 2, 3, 5, 8, 15, 16, 17, 33, 65}) {
+    Points x, goal;
+    Faces faces;
+    for (int i = 0; i < count; ++i) {
+      auto a = int(x.size());
+      double z = i < 2 ? 0 : offset(rng);
+      double u = i < 2 ? 0 : offset(rng);
+      x.insert(x.end(), {{u, 0, z}, {u + .7, 0, z}, {u, .6, z}});
+      faces.push_back({i % 5 == 4 ? a - 3 : a, a + 1, a + 2});
+    }
+    for (auto p : x)
+      goal.push_back({p.x + offset(rng), p.y, p.z + offset(rng)});
+    Tree tree(x, goal, faces);
+    for (double clearance : {0., .00065}) {
+      Scalars expected(x.size(), .91), actual = expected;
+      int hits = 0;
+      for (int i = 0; i < count; ++i)
+        for (int j = i + 1; j < count; ++j) {
+          bool adjacent = false;
+          for (int a : faces[i].id)
+            for (int b : faces[j].id)
+              adjacent |= a == b;
+          if (adjacent)
+            continue;
+          double fraction =
+              allowed(Tri({x.data(), goal.data()}, faces[i]), Tri({x.data(), goal.data()}, faces[j]), clearance);
+          if (fraction < 1) {
+            ++hits;
+            for (auto f : {faces[i], faces[j]})
+              for (int k : f.id)
+                expected[k] = std::min(expected[k], fraction);
+          }
+        }
+      int found =
+          restrict_surface(count, x.data(), goal.data(), faces.data(), tree.query.data(), tree.size, x.data(),
+                           goal.data(), faces.data(), tree.boxes.data(), tree.ids.data(), actual.data(), 1, clearance);
+      check(hits == found && expected == actual);
+    }
+  }
+}
 namespace shot_test {
 using namespace ib::direction;
 struct Actor {};
@@ -96,9 +142,9 @@ Take actor() {
 void exercise(const Surface& raw, const Surface& obstacle, const Legs& legs, const Patterns& guides) {
   int reads = 0;
   auto player = plan.bind(actor(), Feed{reads, {{obstacle, raw, {}}, legs}}, guides);
-  static_assert(plan.layout<Feed>().level.size() == 8);
+  static_assert(plan.layout<Feed>().level.size() == 9);
   using Solo = decltype(compile<single>().bind(actor(), std::declval<Feed>(), guides));
-  static_assert(Solo::layout.level.size() == 7);
+  static_assert(Solo::layout.level.size() == 8);
   check(reads == 0);
   rejected([&] { player.evaluate(6); });
   player.evaluate(7);
@@ -125,12 +171,23 @@ void exercise(const Surface& raw, const Surface& obstacle, const Legs& legs, con
   player.camera<Wide>() = shot.view<Wide>();
   player.evaluate(7);
   check(reads == 1 && player.pixels<Wide>() == first);
+  auto original = player.garment().displacement;
   player.evaluate(8);
-  check(reads == 2);
+  check(reads == 2 && player.garment().displacement == original);
+  auto changed = guides;
+  for (auto& stage : changed)
+    stage.front().mm *= .5;
+  player.patterns(changed);
+  player.evaluate(8);
+  check(reads == 2 && player.garment().displacement != original);
+  player.patterns(guides);
+  player.evaluate(8);
+  check(reads == 2 && player.garment().displacement == original);
 }
 } // namespace shot_test
 } // namespace
 int main() {
+  check_self_contacts();
   auto raw = panels();
   Surface obstacle{{{0, 2, 0}, {1, 2, 0}, {0, 2, 1}}, {{0, 1, 2}}};
   Drape cloth(raw);

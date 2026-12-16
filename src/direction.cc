@@ -109,7 +109,7 @@ template <class... Id, class Shot> consteval auto select(const Shot& shot) {
   return scene(shot.subject, std::get<View<Id>>(shot.views)...);
 }
 
-enum class Stage { time, source, style, override_pose, pose, cloth, actor, garment, lighting, lid };
+enum class Stage { time, source, style, override_pose, pose, cloth, actor, garment, lighting, lid, basis };
 template <class Id> struct Image {};
 struct Fit {
   illustration::Sample sample;
@@ -201,9 +201,26 @@ template <auto& Story> illustration::Action sample_pose(Model<Story> model, Time
 template <auto& Story> illustration::Character skin(Model<Story> model, Pose pose, Time time, Cloth cloth) {
   return illustration::pose_actor(model.value->model, pose.value, time.value, cloth.value->fit.sample.cloth.points);
 }
-template <auto& Story> drape::Drawing fit(Cloth state, Actor actor, Guides<Story> guides, Settings style) {
+// The feed supplies the panel topology on its first successful read. Retain the
+// three fields per player, independently of moving points, pose and cameras.
+struct FoldBasis {
+  std::shared_ptr<const drape::Drape> topology;
+  std::shared_ptr<const drape::Patterns> patterns;
+  double strength{};
+  drape::Fields fields;
+};
+using Basis = From<Stage::basis, FoldBasis>;
+template <auto& Story> void prepare(FoldBasis& out, Cloth state, Guides<Story> guides, Settings style) {
+  const auto& topology = state.value->topology;
+  double strength = style.value.strength;
+  if (out.topology == topology && out.patterns == guides.value && out.strength == strength)
+    return;
+  out = {topology, guides.value, strength, topology->prepare(*guides.value, strength)};
+}
+inline drape::Drawing fit(Cloth state, Actor actor, Basis basis, Settings style) {
   auto& [sample, legs] = state.value->fit;
-  return state.value->topology->evaluate(sample.cloth, sample.body, actor.value.mesh, legs, *guides.value, style.value);
+  return state.value->topology->evaluate_prepared(sample.cloth, sample.body, actor.value.mesh, legs, basis.value.fields,
+                                                  style.value);
 }
 inline Light illuminate(Actor actor, Cloth state, Garment garment) {
   auto& lower = state.value->fit.sample.body;
@@ -221,14 +238,13 @@ illustration::Pixels render(Model<Story> model, Actor actor, Cloth cloth, Garmen
       {actor.value, cloth.value->fit.sample.body, garment.value, l.exposure, l.upper, l.lower, lid.value}, lens.value);
 }
 template <auto& Story, class Feed, class... Id>
-using Graph =
-    FrameGraph<Inputs<Time, Model<Story>, Input<Feed>, Override, Guides<Story>, Settings, Viewport<Id>...>,
-               Store<Node<Stage::pose, sample_pose<Story>>, Lifetime::retain>,
-               Store<Node<Stage::cloth, solve<Feed>>, Lifetime::retain>,
-               Store<Node<Stage::actor, skin<Story>>, Lifetime::retain>,
-               Store<Node<Stage::garment, fit<Story>>, Lifetime::retain>,
-               Store<Node<Stage::lighting, illuminate>, Lifetime::retain>,
-               Store<Node<Stage::lid, eyelid<Story>>, Lifetime::retain>, Node<Image<Id>{}, render<Story, Id>>...>;
+using Graph = FrameGraph<
+    Inputs<Time, Model<Story>, Input<Feed>, Override, Guides<Story>, Settings, Viewport<Id>...>,
+    Store<Node<Stage::pose, sample_pose<Story>>, Lifetime::retain>,
+    Store<Node<Stage::cloth, solve<Feed>>, Lifetime::retain>, Store<Node<Stage::actor, skin<Story>>, Lifetime::retain>,
+    Store<Node<Stage::basis, prepare<Story>>, Lifetime::retain>, Store<Node<Stage::garment, fit>, Lifetime::retain>,
+    Store<Node<Stage::lighting, illuminate>, Lifetime::retain>,
+    Store<Node<Stage::lid, eyelid<Story>>, Lifetime::retain>, Node<Image<Id>{}, render<Story, Id>>...>;
 } // namespace detail
 
 template <auto& Story, class Feed, class... Id> class Player {
