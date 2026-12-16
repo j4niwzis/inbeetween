@@ -2,8 +2,7 @@
 
 This is an isolated costume study on the v6 joint tracks. The clip has 72
 display samples and 427 evaluation times at 132 Hz including time zero.
-The straight cut uses four pieces. The shaped fronts use six pieces. A back yoke brings this to eight. All pieces are solved together. The skin is an approximation built from
-moving balls, including compression on the inner bend. The belt uses a
+The straight cut uses four pieces. The shaped fronts use six pieces. A back yoke brings this to eight. All pieces are solved together. The default body uses moving balls. The skin option uses triangulated sections and footwear. The belt uses a
 partial torso tilt to estimate pelvic tilt. Replace this estimate with a
 measured pelvic frame when one becomes available.
 
@@ -45,6 +44,50 @@ This produces 160 frames, including a 4 s orbit of a single state at
 tick 228. The orbit is a diagnostic camera move. It adds no physics ticks.
 The first 39 frames end at source frame 435. The remaining 33 source
 frames resume after the orbit.
+
+## Full leg and footwear contact
+
+Use the `skin` directive after the optional pattern directives, as in
+`examples/sewn/sayeon.txt`. It substitutes closed triangle surfaces for the
+ball array. The lower body consists of overlapping articulated sections
+for the pelvis, thigh, patella and calf. These sections are a fitted
+mannequin. They are regenerated from joint frames, with compression across
+the knee bend and at the heel. The fitting pose opens the fork later so
+the panels start clear of the seat. The original captured joint motion
+and paper lengths are unchanged.
+
+```sh
+build/desktop/sewn_study examples/sewn/sayeon.txt --fit 2>fit.csv |
+  ffmpeg -f rawvideo -s 960x640 -r 22 -pix_fmt rgba -i - -pix_fmt yuv420p -crf 13 fit.mp4
+build/desktop/sewn_study examples/sewn/sayeon.txt --audit boots.txt 2>boots.csv
+```
+
+By default the study builds closed shoes from sections. An optional text
+file after the mode replaces them with custom meshes. Supply left and right
+in order. Each starts with vertex and face counts, followed by XYZ triples
+in ankle-local metres and zero-based triangle triples. X points to the
+character's right, Y forward and Z up. Close the boot opening before import.
+The same indexed geometry is used for rendering and contact. Character art
+and the original model are not required to run the default example.
+
+Contact queries bound blocks of triangles, then compare individual
+triangle pairs including face interiors and edge pairs. The two
+barycentric witnesses transfer local surface motion to the friction
+constraint. Corresponding body indices must stay stable across steps.
+The `gap_mm` field measures the minimum unsigned distance between cloth
+and body surfaces in this mode. A surface intersection gives zero. This
+test does not detect complete containment or rule out tunneling between
+samples. The `crossings` column still refers to cloth against itself.
+
+For a separate character renderer, `--stream` sends two surfaces per
+display sample through stdout, first skin then fabric, with diagnostics on
+stderr. Pipe directly to the renderer. The camera orbit belongs to the
+renderer and does not advance physics. Each surface contains two counts
+(vertices, faces), three coordinates per vertex and four values per face
+(three indices and a region). All fields use native 32-bit floats. Regions
+0 through 6 are pelvis, thigh, calf, knee, shoe, trousers and trim. The
+stream contains no upper body. The caller supplies its own upper-body rig
+and is responsible for jacket contacts.
 
 ## Inputs
 
@@ -91,7 +134,7 @@ frames resume after the orbit.
 
 ## Reading the audit
 
-gap_mm measures closest triangle-to-ball clearance capped at 10 mm.
+In ball mode gap_mm measures closest triangle-to-ball clearance capped at 10 mm.
 p95 and max_ratio summarize the larger of warp and weft stretch ratios per
 face. min_area is the minimum area ratio. abs_cos approaches one when the
 two threads approach collinearity. face is the triangle with peak extension.

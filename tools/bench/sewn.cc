@@ -8,7 +8,7 @@ import inbetween.trousers;
 namespace {
 using namespace ib;
 using namespace ib::trousers;
-Control load(const char* path) {
+Control load(const char* path, const char* footwear) {
   std::ifstream l("examples/wardrobe/Lleg.txt"), r("examples/wardrobe/Rleg.txt"), axes("examples/sewn/pose.txt"),
       paper(path);
   std::vector<Timed<Pose>> keys;
@@ -30,7 +30,15 @@ Control load(const char* path) {
     }
     keys.push_back({frame_time({k - 397}, Rate(22)), p});
   }
-  return {std::make_shared<Suit>(sew_panels(read(paper), keys[0].value)), Recording<Pose>(std::move(keys))};
+  auto design = read(paper);
+  if (footwear) {
+    if (!design.cut.anatomical)
+      throw std::invalid_argument("Footwear requires a skin pattern");
+    std::ifstream shoes(footwear);
+    for (auto& shoe : design.shoes)
+      shoe = read_shoe(shoes);
+  }
+  return {std::make_shared<Suit>(sew_panels(std::move(design), keys[0].value)), Recording<Pose>(std::move(keys))};
 }
 void preview(const Suit& suit, const cloth::State& s, double yaw, int smoothing, const Pose* fit = nullptr) {
   auto target = std::make_unique<ib::Target>();
@@ -76,9 +84,27 @@ void preview(const Suit& suit, const cloth::State& s, double yaw, int smoothing,
     center = (l.hip + l.knee + l.ankle + r.hip + r.knee + r.ankle) * (1. / 6);
     center.z = .25 * (l.hip.z + r.hip.z) + .086;
     zoom = std::min(935., 540 / (2 * center.z + .083));
+    auto body = drive(suit, *fit);
+    auto& mesh = body.skin;
+    Points ns(mesh.x.size());
+    for (auto [a, b, c] : mesh.faces) {
+      auto n = cross(mesh.x[b] - mesh.x[a], mesh.x[c] - mesh.x[a]);
+      for (auto k : {a, b, c})
+        ns[k] = ns[k] + n;
+    }
+    auto vertex = [&](unsigned i) {
+      auto r = mesh.x[i] - center;
+      return Target::Point{
+          {float(480 + zoom * dot(r, right)), float(320 - zoom * dot(r, up)), float(1000 * dot(r, camera))},
+          float(dot(ns[i], light) / std::max(norm(ns[i]), 1.e-14))};
+    };
+    for (unsigned j = 0; j < mesh.faces.size(); ++j) {
+      auto [a, b, c] = mesh.faces[j];
+      target->tri(vertex(a), vertex(b), vertex(c), mesh.region[j] == 4 ? 4 : 5, 0);
+    }
     // Draw the same analytical spheres used by the collision solver.
     // Orthographic depth in millimetres, including the front hemisphere.
-    for (auto& ball : drive(suit, *fit).body) {
+    for (auto& ball : body.body) {
       auto offset = ball.center - center;
       double cx = 480 + zoom * dot(offset, right), cy = 320 - zoom * dot(offset, up);
       double radius = ball.radius * zoom;
@@ -121,6 +147,36 @@ void preview(const Suit& suit, const cloth::State& s, double yaw, int smoothing,
   if (std::fwrite(px.data(), 1, px.size(), stdout) != px.size())
     throw std::runtime_error("RGBA write failed");
 }
+// Hand the current sample to a downstream renderer. Keep only the
+// current simulation state, independently of camera sampling.
+void display_surface(const Suit& suit, const cloth::State& state, const Pose& pose) {
+  auto model = drive(suit, pose);
+  std::vector<float> packet;
+  auto send = [&](auto value) { packet.push_back(static_cast<float>(value)); };
+  auto draw = [&](const auto& vertices, const auto& faces, auto surface) {
+    send(vertices.size());
+    send(faces.size());
+    for (auto p : vertices) {
+      send(p.x);
+      send(p.y);
+      send(p.z);
+    }
+    unsigned index = 0;
+    for (auto [a, b, c] : faces) {
+      send(a);
+      send(b);
+      send(c);
+      send(surface(index++));
+    }
+  };
+  draw(model.skin.x, model.skin.faces, [&](unsigned i) { return model.skin.region[i]; });
+  draw(state.x, suit.cloth.surface.faces, [&](unsigned i) {
+    auto j = i / (2 * suit.design.cut.divisions) % rows;
+    return 5 + (j == 0 || j == rows - 1);
+  });
+  if (std::fwrite(packet.data(), sizeof(float), packet.size(), stdout) != packet.size() || std::fflush(stdout))
+    throw std::runtime_error("Live renderer disconnected");
+}
 void audit(int tick, const Suit& suit, const cloth::State& s, const Pose& pose) {
   auto d = drive(suit, pose);
   auto& a = suit.cloth;
@@ -161,14 +217,16 @@ void audit(int tick, const Suit& suit, const cloth::State& s, const Pose& pose) 
 }
 } // namespace
 int main(int argc, char** argv) {
-  if (argc < 2 || argc > 3)
-    throw std::invalid_argument("Expected pattern and optional --compare or --fit");
-  bool fit = argc == 3 && std::string_view(argv[2]) == "--fit";
-  bool compare = argc == 3 && !fit;
-  if (compare && std::string_view(argv[2]) != "--compare")
+  if (argc < 2 || argc > 4)
+    throw std::invalid_argument("Expected pattern [--compare|--fit|--audit|--stream] [footwear]");
+  auto mode = std::string_view(argc >= 3 ? argv[2] : "--audit");
+  bool fit = mode == "--fit", compare = mode == "--compare", stream = mode == "--stream";
+  if (!fit && !compare && !stream && mode != "--audit")
     throw std::invalid_argument("Unknown mode");
-  auto c = load(argv[1]);
+  auto c = load(argv[1], argc == 4 ? argv[3] : nullptr);
   auto& suit = *c.suit;
+  if (stream && !suit.design.cut.anatomical)
+    throw std::invalid_argument("Live surface output requires skin");
   std::println(stderr, "tick,frame,gap_mm,p95,max_ratio,min_area,abs_cos,face,crossings,warp,weft,L_lo_mm,L_mean_mm,L_"
                        "hi_mm,R_lo_mm,R_mean_mm,R_hi_mm");
   Simulation sim(track(c));
@@ -178,6 +236,8 @@ int main(int argc, char** argv) {
     auto& state = snap.get().get<Channel::trousers>();
     auto pose = c.motion.sample(t, Interpolate<between>{}, Outside::clamp);
     audit(k, suit, state, pose);
+    if (stream && k % 6 == 0)
+      display_surface(suit, state, pose);
     auto display = [&](double angle) {
       if (compare)
         preview(suit, state, angle, 0);

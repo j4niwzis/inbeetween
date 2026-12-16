@@ -46,12 +46,42 @@ struct Block {
   double waist_x, waist_y, rise, elastic, knee_ease;
   std::array<Line, rows + 1> layout;
   int divisions = base_columns;
+  bool anatomical = false;
   double thigh_length = 0, shin_length = 0, seat_ease = 0;
 };
 struct Design {
   Textile material;
   Block cut;
+  std::array<Skin, 2> shoes;
 };
+// A closed rest mesh per foot, in ankle-local metres. Only joint frames
+// drive these points. Finite coordinates and a consistently oriented
+// two-manifold edge set are required for contact.
+inline Skin read_shoe(std::istream& in) {
+  Skin shoe;
+  unsigned n, m;
+  if (!(in >> n >> m) || n < 4 || m < 4 || n > 100000 || m > 200000)
+    throw std::invalid_argument("Invalid footwear size");
+  shoe.x.resize(n);
+  for (auto& p : shoe.x)
+    if (!(in >> p.x >> p.y >> p.z) || !finite(p))
+      throw std::invalid_argument("Invalid footwear point");
+  std::set<std::pair<unsigned, unsigned>> edges;
+  shoe.faces.resize(m);
+  for (auto& f : shoe.faces) {
+    auto& [a, b, c] = f;
+    if (!(in >> a >> b >> c) || a >= n || b >= n || c >= n ||
+        norm(cross(shoe.x[b] - shoe.x[a], shoe.x[c] - shoe.x[a])) < 1.e-13)
+      throw std::invalid_argument("Invalid footwear face");
+    for (int j = 0; j < 3; ++j)
+      if (!edges.emplace(f[j], f[(j + 1) % 3]).second)
+        throw std::invalid_argument("Overlapping footwear edges");
+  }
+  for (auto [a, b] : edges)
+    if (!edges.contains({b, a}))
+      throw std::invalid_argument("Open footwear mesh");
+  return shoe;
+}
 inline Design read(std::istream& s) {
   Design design{};
   auto& m = design.material;
@@ -80,6 +110,12 @@ inline Design read(std::istream& s) {
     std::string option;
     if (!(s >> option >> c.divisions) || option != "mesh" || c.divisions < 6 || c.divisions > 32)
       throw std::invalid_argument("Invalid panel resolution");
+  }
+  if ((s >> std::ws).peek() == 's') {
+    std::string option;
+    if (!(s >> option) || option != "skin")
+      throw std::invalid_argument("Invalid body selection");
+    c.anatomical = true;
   }
   while (s >> k) {
     if (k <= last || k > rows || (last < 0 && k != 0) || !(s >> p.width >> p.offset >> p.front >> p.back) ||
@@ -152,12 +188,13 @@ inline Suit sew_panels(Design design, Pose first) {
               Vector{side * c.waist_x * std::cos(theta * .5), front * c.waist_y * std::sin(theta * .5), c.rise};
           if (!j)
             suit.belt.push_back({it->second, waist.x, waist.y});
-          double u = std::clamp((j - 4.) / (crotch - 4), 0., 1.);
+          double fork = c.anatomical ? 7.4 : 4.;
+          double u = std::clamp((j - fork) / (crotch - fork), 0., 1.);
           double leg_x = std::min(.14, .11 + .002 * (j - crotch));
           double radius = std::min(leg_x, line.width / std::numbers::pi + .004);
           double w = std::min(1., j / 4.);
-          Vector top{side * std::lerp(c.waist_x, .182, w) * std::cos(theta * .5),
-                     front * std::lerp(c.waist_y, .112, w) * std::sin(theta * .5), c.rise - drop};
+          Vector top{side * std::lerp(c.waist_x, c.anatomical ? .204 : .182, w) * std::cos(theta * .5),
+                     front * std::lerp(c.waist_y, c.anatomical ? .139 : .112, w) * std::sin(theta * .5), c.rise - drop};
           Vector leg{side * (leg_x + std::lerp(radius, leg_x, std::clamp((12. - j) / 3, 0., 1.)) * std::cos(theta)),
                      front * radius * std::sin(theta), c.rise - drop * .938};
           a.fitting.push_back(center + top * (1 - u) + leg * u);
@@ -211,6 +248,161 @@ inline Suit sew_panels(Design design, Pose first) {
   a.finish(design.material.density);
   return suit;
 }
+struct Section {
+  double height, width, depth, offset = 0;
+};
+template <class Shape>
+inline void loft(Skin& s, unsigned part, int count, std::initializer_list<Section> sections, Shape shape) {
+  unsigned first = s.x.size();
+  for (auto row : sections)
+    for (int i = 0; i < count; ++i) {
+      double t = i * 2 * std::numbers::pi / count;
+      s.x.push_back(shape(row, std::cos(t), std::sin(t)));
+    }
+  auto tri = [&](unsigned i, unsigned j, unsigned k) {
+    s.faces.push_back({i, j, k});
+    s.region.push_back(part);
+  };
+  unsigned last = s.x.size() - count;
+  for (unsigned j = first; j < last; j += count)
+    for (int i = 0; i < count; ++i) {
+      auto a = j + i, b = j + (i + 1) % count;
+      tri(a, b, a + count);
+      tri(b, b + count, a + count);
+    }
+  for (int i = 1; i < count - 1; ++i) {
+    tri(first, first + i + 1, first + i);
+    tri(last, last + i, last + i + 1);
+  }
+}
+inline void mannequin(Skin& s, const std::array<Skin, 2>& shoes, const Pose& pose, Vector h, Vector x, Vector y,
+                      Vector pelvis) {
+  auto compress = [](double v) {
+    constexpr double width = .011;
+    if (v <= -width)
+      return 0.;
+    if (v >= width)
+      return v;
+    return (v + width) * (v + width) / (4 * width);
+  };
+  // Foot frames stay on the floor when the pelvis rotates.
+  auto right = [](Vector f) { return axis(cross(f, Vector{0, 0, 1})); };
+  auto heel_clearance = [&](Vector p) {
+    for (auto& leg : pose.legs) {
+      auto v = leg.forward, u = right(v), z = cross(u, v);
+      auto heel = leg.ankle + z * .038 - v * .015;
+      auto r = p - heel;
+      auto a = dot(r, u) / .103, b = dot(r, v) / .112;
+      auto weight = std::clamp(2. - 2 * (a * a + b * b), 0., 1.);
+      p = p + z * (weight * compress(-dot(r, z)));
+    }
+    return p;
+  };
+  loft(s, 0, 24,
+       {{-.077, .063, .041, -.015},
+        {-.060, .105, .068, -.015},
+        {-.031, .139, .092, -.008},
+        {.005, .151, .103, -.006},
+        {.045, .148, .098, -.004},
+        {.085, .134, .087},
+        {.121, .121, .078},
+        {.17, .113, .074},
+        {.215, .114, .076}},
+       [&](Section r, double a, double b) {
+         return heel_clearance(h + x * (a * r.width) + y * (r.offset + b * r.depth) + pelvis * r.height);
+       });
+  int side = 0;
+  for (auto [hip, knee, ankle, forward] : pose.legs) {
+    auto u = axis(hip - knee), v = axis(ankle - knee), normal = axis(u - v);
+
+    auto radial = axis(cross(normal, x));
+    auto segment = [&](Vector bone, Vector n, Section r, double a, double b) {
+      auto z = axis(bone), l = axis(cross(z, x)), across = cross(l, z);
+      auto p = knee + bone * r.height + across * (a * r.width) + l * (r.offset + b * r.depth);
+      // The folds on either side need clearance even at full flexion.
+      return p + n * compress(.009 - dot(p - knee, n));
+    };
+    loft(s, 1, 16,
+         {{.0, .046, .048},
+          {.08, .050, .051},
+          {.16, .053, .055},
+          {.25, .056, .059},
+          {.35, .059, .063},
+          {.47, .062, .066},
+          {.58, .067, .070},
+          {.69, .071, .074},
+          {.80, .074, .077},
+          {.91, .077, .081},
+          {1, .075, .079},
+          {1.06, .062, .066},
+          {1.115, .039, .043},
+          {1.14, .014, .016}},
+         [&](Section r, double a, double b) { return heel_clearance(segment(hip - knee, normal, r, a, b)); });
+    loft(s, 2, 16,
+         {{0, .045, .047},
+          {.09, .046, .048},
+          {.18, .048, .051},
+          {.27, .051, .056, .002},
+          {.35, .052, .059, .003},
+          {.45, .050, .055, .003},
+          {.55, .046, .05, .002},
+          {.64, .041, .045},
+          {.73, .036, .039},
+          {.82, .032, .035},
+          {.91, .030, .032},
+          {1, .029, .03},
+          {1.05, .023, .024}},
+         [&](Section r, double a, double b) { return segment(ankle - knee, normal * (-1), r, a, b); });
+    // A rounded patella bridges the two independently compressed sections.
+    loft(s, 3, 16,
+         {{-.047, .020, .019},
+          {-.033, .039, .038},
+          {-.016, .048, .046},
+          {.0, .051, .050},
+          {.018, .049, .048},
+          {.035, .039, .040},
+          {.049, .021, .022}},
+         [&](Section r, double a, double b) {
+           return knee + normal * r.height + cross(radial, normal) * (r.width * a) + radial * (r.depth * b) -
+                  radial * .003;
+         });
+    auto lateral = right(forward), up = cross(lateral, forward);
+    auto& rest = shoes[side++];
+    if (!rest.faces.empty()) {
+      unsigned base = s.x.size();
+      for (auto p : rest.x)
+        s.x.push_back(ankle + lateral * p.x + forward * p.y + up * p.z);
+      for (auto [a, b, c] : rest.faces) {
+        s.faces.push_back({base + a, base + b, base + c});
+        s.region.push_back(4);
+      }
+      continue;
+    }
+    // Horizontal sections fitted to the rest shoe, in metres from the ankle.
+    // The top ring joins the ankle instead of including the original trouser cuff.
+    auto shoe = [&](Section r, double a, double b) {
+      double flare = std::clamp((-r.height - .009) / .042, 0., 1.);
+      return ankle + up * r.height + forward * (r.offset + r.depth * b) +
+             lateral * (a * r.width * (1. + flare * (.09 * b - .07 * std::cos(2 * std::numbers::pi * b))));
+    };
+    loft(s, 4, 24,
+         {{-.104, .058, .137, .080},
+          {-.1, .061, .142, .082},
+          {-.084, .061, .143, .082},
+          {-.080, .059, .140, .082},
+          {-.074, .058, .14, .082},
+          {-.060, .056, .138, .081},
+          {-.046, .053, .130, .074},
+          {-.035, .052, .119, .060},
+          {-.024, .05, .093, .033},
+          {-.008, .048, .067, .009},
+          {.009, .046, .054, .001},
+          {.025, .044, .047, -.002},
+          {.031, .046, .049, -.003},
+          {.038, .044, .047, -.003}},
+         shoe);
+  }
+}
 inline Drive drive(const Suit& suit, Pose pose) {
   Drive d;
   auto h = (pose.legs[0].hip + pose.legs[1].hip) * .5;
@@ -221,6 +413,10 @@ inline Drive drive(const Suit& suit, Pose pose) {
   // Keep the integrated stiffness of the waistband independent of resolution.
   for (auto b : suit.belt)
     d.supports.push_back({b.id, h + x * b.x + y * b.y + pelvis * c.rise, c.elastic * base_columns / c.divisions});
+  if (c.anatomical) {
+    mannequin(d.skin, suit.design.shoes, pose, h, x, y, pelvis);
+    return d;
+  }
   auto add = [&](Vector p, double r, Vector tangent) { d.body.push_back({p, r, axis(tangent)}); };
   // Separate garment fit from collision dimensions. No fabric vertex is kinematic.
   for (int i = -2; i <= 2; ++i) {

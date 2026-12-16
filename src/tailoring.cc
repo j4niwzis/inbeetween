@@ -156,9 +156,103 @@ struct Anchor {
   Vector goal;
   double stiffness;
 };
+struct Skin {
+  Points x;
+  std::vector<Face> faces;
+  std::vector<unsigned> region;
+};
 struct Drive {
   std::vector<Ball> body;
   std::vector<Anchor> supports;
+  Skin skin;
+};
+struct Bounds {
+  Vector lo, hi;
+  void enclose(Vector p) {
+    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+  }
+  bool near(const Bounds& b, double pad) const {
+    return lo.x <= b.hi.x + pad && hi.x >= b.lo.x - pad && lo.y <= b.hi.y + pad && hi.y >= b.lo.y - pad &&
+           lo.z <= b.hi.z + pad && hi.z >= b.lo.z - pad;
+  }
+};
+inline Bounds box(const Points& x, Face f) {
+  Bounds b{x[f[0]], x[f[0]]};
+  b.enclose(x[f[1]]);
+  b.enclose(x[f[2]]);
+  return b;
+}
+// Keep the two sets of barycentric coordinates. Friction must subtract
+// the motion of the same material point on the skin, including rotation.
+struct SkinContact {
+  Face face;
+  Weights w;
+  Vector goal, travel, n;
+  bool solve(Points& x, const Points& old, const std::vector<double>& inv, const Textile& m) const {
+    auto p = interpolate(x, face, w);
+    double push = m.skin - dot(p - goal, n);
+    if (push <= 0)
+      return false;
+    double mass = 0;
+    for (int k = 0; k < 3; ++k)
+      mass += inv[face[k]] * w[k] * w[k];
+    auto corr = cloth::traction(p - interpolate(old, face, w) - travel, n, push, m.friction) * (1 / mass);
+    for (int k = 0; k < 3; ++k)
+      x[face[k]] = x[face[k]] + corr * (inv[face[k]] * w[k]);
+    return true;
+  }
+};
+struct SkinIndex {
+  const Skin& skin;
+  std::vector<Bounds> leaf, block;
+  static constexpr unsigned batch = 16;
+  explicit SkinIndex(const Skin& s) : skin(s) {
+    for (auto f : s.faces) {
+      auto b = box(s.x, f);
+      if (leaf.size() % batch == 0)
+        block.push_back(b);
+      else {
+        block.back().enclose(b.lo);
+        block.back().enclose(b.hi);
+      }
+      leaf.push_back(b);
+    }
+  }
+  template <class Visit> void query(const Assembly& a, const Points& x, double pad, Visit visit) const {
+    if (block.empty())
+      return;
+    for (auto f : a.surface.faces) {
+      auto b = box(x, f);
+      for (unsigned j = 0; j < block.size(); ++j) {
+        if (!b.near(block[j], pad))
+          continue;
+        for (unsigned k = j * batch; k < std::min<std::size_t>((j + 1) * batch, leaf.size()); ++k) {
+          if (!b.near(leaf[k], pad))
+            continue;
+          auto g = skin.faces[k];
+          auto c = collision::distance({x[f[0]], x[f[1]], x[f[2]]},
+                                       collision::Triangle{skin.x[g[0]], skin.x[g[1]], skin.x[g[2]]});
+          if (c.gap < pad)
+            visit(f, g, c);
+        }
+      }
+    }
+  }
+  auto contacts(const Assembly& a, const Points& x, const Points& old, const Skin& prev, double pad) const {
+    std::vector<SkinContact> set;
+    query(a, x, pad, [&](Face f, Face g, const collision::Distance& c) {
+      auto prior = interpolate(prev.x, g, c.b.weights);
+      auto delta = interpolate(old, f, c.a.weights) - prior;
+      auto n = c.normal;
+      if (c.gap < 1.e-7 && norm(delta) > 1.e-9)
+        n = delta * (1 / norm(delta));
+      else if (dot(delta, n) < 0)
+        n = n * (-1);
+      set.push_back({f, c.a.weights, c.b.point, c.b.point - prior, n});
+    });
+    return set;
+  }
 };
 // Closest point over the entire triangle, including the interiors of edges.
 inline Weights nearest(Vector p, Vector a, Vector b, Vector c) {
@@ -196,6 +290,8 @@ struct Pair {
 };
 inline auto candidates(const Points& x, const Assembly& a, const Drive& d, double pad) {
   std::vector<Pair> pairs;
+  if (d.body.empty())
+    return pairs;
   for (auto f : a.surface.faces) {
     auto p = x[f[0]], q = x[f[1]], r = x[f[2]];
     auto mid = (p + q + r) * (1. / 3);
@@ -225,6 +321,8 @@ inline double contact(const Points& x, Pair pair, const Drive& drive, Weights& w
 }
 inline double min_gap(const Points& x, const Assembly& a, const Drive& d, double limit) {
   double result = limit;
+  SkinIndex(d.skin).query(a, x, limit,
+                          [&](Face, Face, const collision::Distance& c) { result = std::min(result, c.gap); });
   for (auto pair : candidates(x, a, d, limit)) {
     Weights w;
     Vector n;
@@ -307,6 +405,14 @@ inline cloth::State step(const Assembly& a, const Textile& fabric, const cloth::
     }
     return refreshed;
   };
+  if (prev.skin.faces != d.skin.faces || prev.skin.x.size() != d.skin.x.size())
+    throw std::invalid_argument("Skin topology changed during motion");
+  SkinIndex index(d.skin);
+  auto contact_set = index.contacts(a, x, old.x, prev.skin, fabric.skin + .007);
+  auto project_skin = [&] {
+    for (auto& c : contact_set)
+      out.body_contacts += c.solve(x, old.x, inv, fabric);
+  };
   auto pairs = candidates(x, a, d, fabric.skin + .005);
   std::vector<Weights> stretch(a.elements.size());
   std::vector<double> bend(a.folds.size());
@@ -339,12 +445,14 @@ inline cloth::State step(const Assembly& a, const Textile& fabric, const cloth::
     if (pass == fabric.passes / 2) {
       pairs = candidates(x, a, d, fabric.skin + .003);
       self = refresh(f.gap);
+      contact_set = index.contacts(a, x, old.x, prev.skin, fabric.skin + .003);
     }
     for (int count = 0; count < 2; count++)
       for (unsigned i = 0; i < a.elements.size(); ++i)
         limit_extension(a.elements[(count + pass) % 2 ? i : a.elements.size() - 1 - i], x, inv, fabric.straight_ratio);
     for (auto& c : self)
       out.self_contacts += c.solve(a.surface, old.x, x, f);
+    project_skin();
     for (auto p : pairs)
       out.body_contacts += separate(x, old.x, inv, p, d, prev, fabric);
   }
@@ -352,6 +460,8 @@ inline cloth::State step(const Assembly& a, const Textile& fabric, const cloth::
   // final contact-only solve can otherwise concentrate all the remaining
   // strain in a single triangle. Rebuild the contact set as folds slide.
   for (int pass = 0; pass < fabric.refinement; ++pass) {
+    if (pass % 24 == 0)
+      contact_set = index.contacts(a, x, old.x, prev.skin, fabric.skin + .003);
     if (pass % 8 == 0) {
       pairs = candidates(x, a, d, fabric.skin + .004);
       self = refresh(f.gap);
@@ -360,6 +470,7 @@ inline cloth::State step(const Assembly& a, const Textile& fabric, const cloth::
       limit_extension(a.elements[pass % 2 ? i : a.elements.size() - 1 - i], x, inv, fabric.straight_ratio);
     for (auto& c : self)
       out.self_contacts += c.solve(a.surface, old.x, x, f);
+    project_skin();
     for (auto p : pairs)
       out.body_contacts += separate(x, old.x, inv, p, d, prev, fabric);
   }
@@ -370,10 +481,13 @@ inline cloth::State step(const Assembly& a, const Textile& fabric, const cloth::
       break;
     if (sweep == 4)
       pairs = candidates(x, a, d, fabric.skin + .003);
+    if (sweep % 2 == 0 || sweep == 3)
+      contact_set = index.contacts(a, x, old.x, prev.skin, fabric.skin + .001);
     auto close = refresh(f.gap * .85);
     for (int sub = 0; sub < 4; sub++) {
       for (auto& c : close)
         c.solve(a.surface, old.x, x, f);
+      project_skin();
       for (auto p : pairs)
         separate(x, old.x, inv, p, d, prev, fabric);
     }

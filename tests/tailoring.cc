@@ -74,6 +74,41 @@ void constrained_refinement() {
   check(strain(after) <= strain(before) + 1.e-8 && strain(after) < 1.036);
   check(step(a, m, old, d, d, 1. / 132).x == after.x);
 }
+void skin_contact() {
+  // Move a small patch underneath the interior of a larger cloth face.
+  // None of the cloth vertices is directly over the obstacle.
+  Points x{{-.2, -.2, 0}, {.2, -.2, 0}, {0, .2, 0}};
+  Assembly a{x, {element({0, 1, 2}, {UV{-.2, -.2}, UV{.2, -.2}, UV{0, .2}}, 0)}};
+  a.finish(.32);
+  Drive d;
+  d.skin = {{{-.01, -.01, -.001}, {.01, -.01, -.001}, {0, .01, -.001}}, {{0, 1, 2}}, {0}};
+  auto prev = d;
+  for (auto& p : prev.skin.x)
+    p.x -= .002;
+  check(std::abs(min_gap(x, a, d, .01) - .001) < 1.e-10);
+  auto contacts = SkinIndex(d.skin).contacts(a, x, x, prev.skin, .003);
+  check(contacts.size() == 1);
+  auto moved = x;
+  check(contacts[0].solve(moved, x, a.surface.inverse_mass, Textile{}));
+  check(moved[2].x > 0 && moved[2].z > 0);
+  auto loose = x;
+  Textile m;
+  m.friction = 0;
+  check(contacts[0].solve(loose, x, a.surface.inverse_mass, m));
+  check(std::abs(loose[2].x) < 1.e-12 && loose[2].z > 0);
+  auto next = step(a, m, cloth::State{x, Points(3)}, prev, d, 1. / 132);
+  check(min_gap(next.x, a, d, .01) > .0019);
+  std::istringstream shoe("4 4 0 0 0 1 0 0 0 1 0 0 0 1 0 2 1 0 1 3 1 2 3 2 0 3");
+  check(ib::trousers::read_shoe(shoe).faces.size() == 4);
+  bool rejected = false;
+  try {
+    std::istringstream bad("4 4 0 0 0 1 0 0 0 1 0 0 0 1 0 2 1 0 1 3 1 2 3 1 2 3");
+    ib::trousers::read_shoe(bad);
+  } catch (const std::invalid_argument&) {
+    rejected = true;
+  }
+  check(rejected);
+}
 void grading() {
   using namespace ib::trousers;
   auto pattern = [](std::string options) {
@@ -88,6 +123,14 @@ void grading() {
     return sew_panels(read(input), Pose{});
   };
   auto base = pattern("");
+  auto actor = pattern("fit .038 .040 .018 refine 48 skin");
+  auto body = drive(actor, actor.start);
+  check(body.body.empty() && !body.skin.faces.empty() && body.skin.region.size() == body.skin.faces.size());
+  check(min_gap(actor.cloth.fitting, actor.cloth, body, .005) > .001);
+  auto stance = actor.start;
+  stance.legs[0].knee.y += .045;
+  auto shifted = drive(actor, stance);
+  check(shifted.skin.faces == body.skin.faces && shifted.skin.x != body.skin.x);
   auto fitted = pattern("fit .038 .040 .018 refine 48");
   check(base.design.material.refinement == 0 && fitted.design.material.refinement == 48);
   check(fitted.cloth.fitting == base.cloth.fitting);
@@ -178,6 +221,7 @@ void assembled() {
 int main() {
   assembled();
   grading();
+  skin_contact();
   constrained_refinement();
   angle_gradient();
   paper();
