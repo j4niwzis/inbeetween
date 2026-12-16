@@ -302,3 +302,46 @@ are the knee region, in the same order as fold_zones in sewn.cc.
 The reported peak is a single triangle per step. A peak in one region
 does not measure the mean strain elsewhere. Check zero clearance ticks
 separately from cloth self-crossings.
+
+## Contact limits for the optional streamed renderer
+
+The Lines study uses a coarse physical mesh, a linearly subdivided
+copy and a Loop target with the same fine vertex indices. Previously
+only shading used the Loop mesh. The linear copy still gave the
+silhouette of the coarse triangles. Moving directly to the Loop target
+also cuts through the mannequin in deep flexion.
+
+Build the display filter on Linux and run its small NumPy tests from
+the repository root. The solver itself does not depend on this library.
+
+```sh
+clang++ -std=c++26 -O3 -fPIC -x c++-module --precompile tools/bench/surface_limit.cc -o /tmp/surface_limit.pcm
+clang++ -std=c++26 -O3 -shared -fPIC /tmp/surface_limit.pcm -o /tmp/surface_limit.so
+python3 -B tools/bench/check_surface.py /tmp/surface_limit.so
+```
+
+In the local scene driver, put tools/bench on the module search path.
+Load the kernel once. After the jacket update and before shading, use
+
+```python
+from sewn_surface import load_kernel, render_layers
+kernel = load_kernel("/tmp/surface_limit.so")
+# Inside the frame loop, fixed contains the current jacket, body and trousers.
+fixed = render_layers(kernel, style, layers[2][0], fixed, prepare)
+```
+
+Use the returned trouser positions for curvature as well as projection.
+The adapter assumes outward normals, a row-normalized mesh adjacency
+operator and the Lines scene convention for triangle winding. Other
+renderers can call fair_surface directly. All coordinates use metres.
+Only the rendered copy changes. The physical solver, time sampling and
+camera require no new inputs.
+
+Each pass preserves a separating axis between initially disjoint triangles
+whose swept boxes overlap. The filter reduces nearby displacements to
+soften transitions between free and constrained regions. It skips faces
+sharing a vertex. The clearance parameter is a local margin, not a global
+distance guarantee. This filter cannot untangle existing intersections,
+including folds between neighbouring coarse triangles that only become
+detectable after subdivision. Compare self_pairs on both fine surfaces
+and separately inspect garment contact, silhouettes and temporal stability.
