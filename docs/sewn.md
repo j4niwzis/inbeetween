@@ -138,6 +138,10 @@ and is responsible for jacket contacts.
     across the sloping chord preserves the length of every matched edge.
     The extra cloth is part of the planar rest metric. The free ends start
     in the same dressing position and gather during settling.
+  * `knee .018` cuts the rear panels at row 21. Each cut edge has
+    18 mm of intake at its midpoint. Joining them removes 36 mm along
+    the centre of the back while retaining both side seam lengths.
+    Values from 0 to .05 m are supported. Zero leaves the back uncut.
   * `refine 96` adds 96 alternating sweeps of the principal stretch and
     compression limits, self contacts, body contacts and friction after the
     elastic iterations. Contact features refresh every eight sweeps.
@@ -146,6 +150,11 @@ and is responsible for jacket contacts.
     6 and 32. Each hem has twice this count. Per-node belt stiffness is
     scaled inversely so total stiffness stays constant. This changes
     the simulated geometry and the face indices.
+  * `lattice` offsets interior samples by a quarter cell in alternate
+    rows and reverses the diagonals by row. Regular interior vertices
+    have six neighbours. Panel boundaries, belt, hems and curved seam
+    samples stay in place. This changes contact trajectories.
+  * `skin` selects the triangulated mannequin.
 * Remaining lines are row, width, outer edge offset and center rise offsets
   for front and back, in metres except row index. Positive offsets point
   down the paper. Inner leg edges must match below the crotch. Every edge
@@ -176,9 +185,18 @@ coordinate is a signed projection from the ankle along the shin toward
 the knee. This measures edge position relative to the joint. Shoe fit
 still requires the actual boot geometry.
 
+The regional columns split both legs into front and back bands. In
+zero-based paper rows the bands are 0–8 (seat and lap), 9–18 (thigh),
+19–23 (knee), 24–30 (calf and shin), 31–34 (cuff). A shared edge belongs
+to the first face in sewing order. Each `_over` count uses the same limit
+as `over_limit`. The ten counts sum to that total. Each `_turn_m` sums
+the absolute dihedral angle in radians times the current edge length in
+metres. This includes the underlying limb curvature and hidden surfaces.
+Inspect the image as well as the counts before accepting a fit.
+
 ## Coupled refinement experiment
 
-After the optional fit line, use `coupled 192 0.70` in place of
+After the optional fit and knee lines, use `coupled 192 0.70` in place of
 `refine 96`. The two arguments set the iteration count and the lower
 target for the smallest principal stretch. The coupled pass revisits
 dihedral angles alongside strain and clearance. Coulomb friction acts
@@ -186,7 +204,7 @@ during the main dynamics passes. Stabilization projects normal contact
 only. Fitting starts with stationary relaxation until the pose moves.
 The extra angle projections and contact refreshes increase runtime.
 
-The last two CSV columns report the maximum absolute fold angle in degrees
+The max_fold_deg and over_limit columns report the maximum absolute fold angle in degrees
 and the number of internal edges above 2.35 radians. These are residuals.
 Finite projection passes can leave folds above target or temporarily miss
 the clearance margin when the closest contact changes.
@@ -208,3 +226,22 @@ describes the jacket video and inspection from different angles.
 discusses planning orbiting camera shots with 3DCG.
 [Junichi Hayama on fabric](https://genkosha.pictures/illustration/1803094493)
 describes the material-dependent placement of wrinkles.
+
+## Cut and lattice controls
+
+Use the same motion, footwear, rate and camera when comparing these
+experimental patterns. Start with `examples/sewn/cuff-fit.txt`.
+
+* `lattice.txt` changes the triangulation with the same number of
+  triangles. The paper outline, material and hem circumference match
+  the control. Check for new ridges along the thigh during descent.
+* `knee.txt` adds a 30 mm arc on each rear cut edge with the original
+  triangulation. Check clearance as well as fold counts. Shortening
+  the fabric may make dressing harder.
+* `knee18.txt` combines an 18 mm arc with a narrower thigh and reduced
+  thigh and front knee allowances. The shin allowance and cuff width
+  match the control. This is a combined fit study.
+
+At 132 Hz, compare ticks 0, 114 and 228 for frames 397, 416 and 435.
+Filtering on frame number alone can mix in the five following substeps.
+For the orbit hold tick 228 while changing only the camera.

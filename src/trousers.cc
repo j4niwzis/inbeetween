@@ -47,7 +47,8 @@ struct Block {
   std::array<Line, rows + 1> layout;
   int divisions = base_columns;
   bool anatomical = false;
-  double thigh_length = 0, shin_length = 0, seat_ease = 0;
+  bool staggered = false;
+  double thigh_length = 0, shin_length = 0, seat_ease = 0, knee_intake = 0;
 };
 struct Design {
   Textile material;
@@ -100,6 +101,11 @@ inline Design read(std::istream& s) {
         c.thigh_length > .09 || c.shin_length < 0 || c.shin_length > .12 || c.seat_ease < 0 || c.seat_ease > .04)
       throw std::invalid_argument("Invalid fit allowance");
   }
+  if ((s >> std::ws).peek() == 'k') {
+    std::string option;
+    if (!(s >> option >> c.knee_intake) || option != "knee" || !(c.knee_intake >= 0 && c.knee_intake <= .05))
+      throw std::invalid_argument("Invalid back knee intake");
+  }
   if ((s >> std::ws).peek() == 'c') {
     std::string option;
     if (!(s >> option >> m.refinement >> m.minimum_ratio) || option != "coupled")
@@ -116,6 +122,12 @@ inline Design read(std::istream& s) {
     std::string option;
     if (!(s >> option >> c.divisions) || option != "mesh" || c.divisions < 6 || c.divisions > 32)
       throw std::invalid_argument("Invalid panel resolution");
+  }
+  if ((s >> std::ws).peek() == 'l') {
+    std::string option;
+    if (!(s >> option) || option != "lattice")
+      throw std::invalid_argument("Invalid panel lattice");
+    c.staggered = true;
   }
   if ((s >> std::ws).peek() == 's') {
     std::string option;
@@ -161,6 +173,15 @@ inline Suit sew_panels(Design design, Pose first) {
   auto& c = design.cut;
   int columns = c.divisions;
   constexpr int knee = 21, seat = 5;
+  // Stagger the interior samples so the long diagonals do not meet at
+  // alternating four- and eight-valent vertices. Keep all boundary and
+  // shaped seam samples exactly where the pattern maker placed them.
+  auto fraction = [&](int row, int col) {
+    double offset = 0;
+    if (c.staggered && col > 0 && col < columns && row > 0 && row < rows && row != seat && row != knee && row != crotch)
+      offset = row % 2 ? -.25 : .25;
+    return (col + offset) / columns;
+  };
   // Match identical notches. Each piece keeps its own paper coordinates.
   // Cut edges only share a spatial degree of freedom after sewing.
   std::map<std::array<int, 4>, unsigned> seams;
@@ -171,7 +192,7 @@ inline Suit sew_panels(Design design, Pose first) {
       std::vector paper(rows + 1, std::vector<UV>(columns + 1));
       for (int j = 0; j <= rows; j++)
         for (int i = 0; i <= columns; i++) {
-          double t = double(i) / columns;
+          double t = fraction(j, i);
           auto line = c.layout[j];
           double drop = .028 * std::min(j, 9) + .0268 * std::max(0, j - 9);
           // Grade the paper on both sides of the knee. Dressing starts with
@@ -216,16 +237,29 @@ inline Suit sew_panels(Design design, Pose first) {
             // the side or inseam length. Keep one shared row after sewing.
             bool yoke = front < 0 && c.seat_ease > 0;
             bool shaped = front > 0 && c.knee_ease > 0;
+            bool intake = front < 0 && c.knee_intake > 0;
             auto uv = [&](int k) {
               int row = j + k / 2, col = i + k % 2;
               auto flat = paper[row][col];
               if (shaped) {
-                double t = double(col) / columns;
+                double t = fraction(row, col);
                 double reach = std::max(0., 1 - std::abs(row - knee) / 9.);
                 flat.y += (j < knee ? 1. : -1.) * reach * c.knee_ease * 4 * t * (1 - t);
               }
+              if (intake) {
+                // Shorten the back at flexion by cutting matching concave
+                // arcs. The two endpoints and the longitudinal seams stay
+                // fixed. Reflect about the chord even for a sloped knee.
+                auto line = c.layout[knee];
+                double t = fraction(row, col);
+                double reach = std::max(0., 1 - std::abs(row - knee) / 9.);
+                double h =
+                    (j < knee ? -1. : 1.) * reach * c.knee_intake * 4 * t * (1 - t) / std::hypot(line.width, line.back);
+                flat.x -= h * line.back;
+                flat.y += h * line.width;
+              }
               if (yoke) {
-                double t = double(col) / columns;
+                double t = fraction(row, col);
                 double reach = std::max(0., 1 - std::abs(row - seat) / double(seat));
                 // Mirror across the sloping seam chord so corresponding
                 // segments are isometric, including the center back rise.
@@ -238,11 +272,13 @@ inline Suit sew_panels(Design design, Pose first) {
               return flat;
             };
             auto piece = shaped && j >= knee ? 4u + (side > 0) : panel;
+            if (intake && j >= knee)
+              piece = 8u + (side > 0);
             if (yoke && j < seat)
               piece = 6u + (side > 0);
             a.elements.push_back(element({id(p), id(q), id(r)}, {uv(p), uv(q), uv(r)}, piece));
           };
-          if ((j + i) % 2) {
+          if ((j + (c.staggered ? 0 : i)) % 2) {
             tri(0, 1, 2);
             tri(1, 3, 2);
           } else {

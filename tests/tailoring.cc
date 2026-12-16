@@ -195,6 +195,60 @@ void grading() {
   for (auto& t : fitted.cloth.elements)
     panels.insert(t.panel);
   check(panels.size() == 8);
+  // Alternate triangulation may redistribute mass, but must preserve
+  // the paper boundary, the cloth area of every piece and the supports.
+  auto lattice = pattern("fit .038 .040 .018 refine 48 lattice");
+  check(lattice.design.cut.staggered && !fitted.design.cut.staggered);
+  check(lattice.cloth.fitting.size() == fitted.cloth.fitting.size());
+  check(lattice.cloth.elements.size() == fitted.cloth.elements.size());
+  check(lattice.hems == fitted.hems && lattice.belt.size() == fitted.belt.size());
+  std::array<double, 8> areas{};
+  for (auto& t : fitted.cloth.elements)
+    areas.at(t.panel) += t.area;
+  std::vector<std::set<unsigned>> neighbors(lattice.cloth.fitting.size());
+  for (auto& t : lattice.cloth.elements) {
+    areas.at(t.panel) -= t.area;
+    for (auto i : t.face)
+      for (auto j : t.face)
+        if (i != j)
+          neighbors[i].insert(j);
+  }
+  for (auto difference : areas)
+    check(std::abs(difference) < 1.e-12);
+  for (auto& f : fitted.cloth.folds)
+    if (f.seam)
+      for (auto i : {f.id[0], f.id[1]})
+        check(fitted.cloth.fitting[i] == lattice.cloth.fitting[i]);
+  for (auto& hem : lattice.hems)
+    for (auto i : hem)
+      check(fitted.cloth.fitting[i] == lattice.cloth.fitting[i]);
+  for (auto& b : fitted.belt)
+    check(fitted.cloth.fitting[b.id] == lattice.cloth.fitting[b.id]);
+  // The first panel is enumerated row by row before the seams are shared.
+  for (int j = 1; j < rows; ++j)
+    for (int i = 1; i < base_columns; ++i)
+      check(neighbors[j * (base_columns + 1) + i].size() == 6);
+  // A shaped rear seam shortens only the back. Its removed area is
+  // twice the integral of a sampled parabola along each knee chord.
+  auto bent = pattern("fit .038 .040 .018 knee .03 refine 48 lattice");
+  check(bent.cloth.fitting == lattice.cloth.fitting);
+  double removed = 0;
+  unsigned back_seams = 0;
+  for (auto& f : bent.cloth.folds)
+    back_seams += f.seam;
+  for (auto& f : lattice.cloth.folds)
+    back_seams -= f.seam;
+  check(back_seams == 2 * base_columns);
+  for (unsigned i = 0; i < lattice.cloth.elements.size(); i++) {
+    auto& t = lattice.cloth.elements[i];
+    auto& other = bent.cloth.elements[i];
+    check(t.face == other.face);
+    if (t.panel != 0 && t.panel != 2)
+      check(t.area == other.area);
+    removed += t.area - other.area;
+  }
+  double chord = bent.design.cut.layout[21].width;
+  check(std::abs(removed - 4 * chord * .03 * (2. / 3) * (1. - 1. / (base_columns * base_columns))) < 1.e-10);
   auto drive0 = drive(fitted, fitted.start);
   auto fine = pattern("fit .038 .040 .018 refine 48 mesh 12");
   auto tension = [](const Drive& d) {
@@ -219,7 +273,8 @@ void grading() {
       if (unique.contains(t.face[k]))
         check(std::abs(t.paper[k].y - base.cloth.elements[i].paper[k].y - .078) < 1.e-10);
   }
-  for (auto str : {"fit -.02 0 0", "fit 0 0 .1", "mesh 0", "mesh 33", "refine -1", "fit 0 .02 0 refine -2"}) {
+  for (auto str : {"fit -.02 0 0", "fit 0 0 .1", "mesh 0", "mesh 33", "latticeX", "knee -.001", "knee .051",
+                   "refine -1", "fit 0 .02 0 refine -2"}) {
     bool caught = false;
     try {
       pattern(str);

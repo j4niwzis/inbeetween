@@ -214,7 +214,28 @@ void display_surface(const Suit& suit, const cloth::State& state, const Pose& po
   if (std::fwrite(packet.data(), sizeof(float), packet.size(), stdout) != packet.size() || std::fflush(stdout))
     throw std::runtime_error("Live renderer disconnected");
 }
-void audit(int tick, const Suit& suit, const cloth::State& s, const Pose& pose) {
+// The four panels are emitted back/front per leg in row-major order.
+// Attribute each hinge to the first adjoining face in sewing order.
+// This keeps boundaries deterministic and counts every hinge only once.
+constexpr std::array zones{"seat",       "lap",  "thigh_back", "thigh_front", "knee_back",
+                           "knee_front", "calf", "shin",       "cuff_back",   "cuff_front"};
+std::vector<unsigned> fold_zones(const Suit& suit) {
+  auto& cloth = suit.cloth;
+  std::map<std::pair<unsigned, unsigned>, unsigned> location;
+  for (unsigned i = 0; i < cloth.elements.size(); ++i) {
+    auto band = i / (2 * suit.design.cut.divisions);
+    auto row = band % rows;
+    auto zone = row < crotch ? 0u : row < 19 ? 2u : row < 24 ? 4u : row < 31 ? 6u : 8u;
+    auto f = cloth.elements[i].face;
+    for (unsigned k = 0; k < 3; ++k)
+      location.try_emplace(std::minmax(f[k], f[(k + 1) % 3]), zone + (band / rows) % 2);
+  }
+  std::vector<unsigned> result;
+  for (auto& f : cloth.folds)
+    result.push_back(location.at(std::minmax(f.id[0], f.id[1])));
+  return result;
+}
+void audit(int tick, const Suit& suit, const cloth::State& s, const Pose& pose, std::span<const unsigned> zone) {
   auto d = drive(suit, pose);
   auto& a = suit.cloth;
   std::vector<double> strain;
@@ -252,12 +273,20 @@ void audit(int tick, const Suit& suit, const cloth::State& s, const Pose& pose) 
   }
   double angle = 0;
   unsigned violations = 0;
-  for (auto& edge : a.folds) {
+  std::array<unsigned, zones.size()> severe{};
+  std::array<double, zones.size()> curvature{};
+  for (unsigned i = 0; i < a.folds.size(); ++i) {
+    auto& edge = a.folds[i];
     double turn = std::abs(sew::dihedral(s.x, edge).radians);
     angle = std::max(angle, turn);
     violations += turn > sew::fold_limit;
+    severe[zone[i]] += turn > sew::fold_limit;
+    curvature[zone[i]] += turn * norm(s.x[edge.id[1]] - s.x[edge.id[0]]);
   }
-  std::println(stderr, ",{:.4f},{}", angle * 180 / std::numbers::pi, violations);
+  std::print(stderr, ",{:.4f},{}", angle * 180 / std::numbers::pi, violations);
+  for (unsigned i = 0; i < zones.size(); ++i)
+    std::print(stderr, ",{},{:.5f}", severe[i], curvature[i]);
+  std::println(stderr, "");
 }
 } // namespace
 int main(int argc, char** argv) {
@@ -272,15 +301,19 @@ int main(int argc, char** argv) {
   auto& suit = *c.suit;
   if (stream && !suit.design.cut.anatomical)
     throw std::invalid_argument("Live surface output requires skin");
-  std::println(stderr, "tick,frame,gap_mm,p95,max_ratio,min_area,abs_cos,face,crossings,warp,weft,L_lo_mm,L_mean_mm,L_"
-                       "hi_mm,R_lo_mm,R_mean_mm,R_hi_mm,max_fold_deg,over_limit");
+  std::print(stderr, "tick,frame,gap_mm,p95,max_ratio,min_area,abs_cos,face,crossings,warp,weft,L_lo_mm,L_mean_mm,L_"
+                     "hi_mm,R_lo_mm,R_mean_mm,R_hi_mm,max_fold_deg,over_limit");
+  for (auto label : zones)
+    std::print(stderr, ",{}_over,{}_turn_m", label, label);
+  std::println(stderr, "");
+  auto zone = fold_zones(suit);
   Simulation sim(track(c));
   for (int k = 0; k <= 426; k++) {
     auto t = step_time({k}, Rate(132));
     auto snap = sim.advance_to(t);
     auto& state = snap.get().get<Channel::trousers>();
     auto pose = c.motion.sample(t, Interpolate<between>{}, Outside::clamp);
-    audit(k, suit, state, pose);
+    audit(k, suit, state, pose, zone);
     if (stream && k % 6 == 0)
       display_surface(suit, state, pose);
     auto display = [&](double angle) {
