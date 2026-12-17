@@ -248,6 +248,7 @@ The [differentiation guide](docs/differentiation.md) covers parameter directions
 | `inbetween.upper_body` | Continuous upper torso, distributed neck pitch and collar gauge |
 | `inbetween.skinning` | Fitted bind frames and sparse linear or dual quaternion deformation |
 | `inbetween.human` | Bilateral control rig from segment lengths and synthetic motion laws |
+| `inbetween.hair` | [Rooted locks](docs/hair.md), guide dynamics, capsule contact and transported sections. Desktop scene adapter in `inbetween.hair_action` |
 | `inbetween.hand` | [Articulated hands](docs/hand.md), bounded joint motion and capsule contact |
 | `inbetween.atlas` | Rigid landmark registration and local attachment coordinates for changing leg proportions |
 | `inbetween.topology` | Typed indices, asset frames, immutable rest geometry and independent poses |

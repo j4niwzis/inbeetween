@@ -40,7 +40,7 @@ target_link_libraries(arm PRIVATE Eigen3::Eigen)
 target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/math.cc src/timeline.cc src/simulation.cc src/checkpoint.cc src/history.cc src/time.cc
   src/topology.cc src/atlas.cc src/binding.cc src/ring_surface.cc src/distance.cc src/collision.cc src/exchange.cc src/constraints.cc
-  src/articulation.cc src/skinning.cc src/human.cc src/hand.cc src/profile.cc src/upper_body.cc src/tissue.cc src/actuation.cc src/motion.cc src/reach.cc
+  src/articulation.cc src/skinning.cc src/human.cc src/hand.cc src/hair.cc src/profile.cc src/upper_body.cc src/tissue.cc src/actuation.cc src/motion.cc src/reach.cc
   src/geometry.cc src/cloth.cc src/tailoring.cc src/trousers.cc src/wardrobe.cc src/skeleton.cc src/garment.cc src/bake.cc src/archive.cc
   src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
   src/raster.cc src/folds.cc src/tensor.cc src/differentiation.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
@@ -166,7 +166,7 @@ else()
   set_tests_properties(arena PROPERTIES TIMEOUT 30)
   target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
     src/surface_limit.cc src/sewn_morph.cc src/drape.cc src/ink.cc
-    src/actor.cc src/illustration_io.cc src/illustration.cc src/direction.cc src/effects.cc src/sewn_action.cc)
+    src/actor.cc src/illustration_io.cc src/illustration.cc src/direction.cc src/effects.cc src/hair_action.cc src/sewn_action.cc)
   target_sources(arm PRIVATE src/waist.cc)
   add_executable(illustration_test tests/illustration.cc)
   target_link_libraries(illustration_test PRIVATE arm)
@@ -174,6 +174,9 @@ else()
   add_executable(ensemble_test tests/ensemble.cc)
   target_link_libraries(ensemble_test PRIVATE arm)
   add_test(NAME ensemble COMMAND ensemble_test)
+  add_executable(hair_test tests/hair.cc)
+  target_link_libraries(hair_test PRIVATE arm)
+  add_test(NAME hair COMMAND hair_test)
   add_executable(effects_test tests/effects.cc)
   target_link_libraries(effects_test PRIVATE arm)
   add_test(NAME effects COMMAND effects_test)
