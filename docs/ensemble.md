@@ -73,3 +73,27 @@ int main() {
   References to results belong to the player and can change on evaluation.
   The application supplies motion, contact, simulation and rendering code.
   This lets the same description drive geometry checks and image production.
+
+## Flame and flying strokes
+
+Import `inbetween.effects` to add procedural world-space geometry to the same scene.
+The [executable example](../tests/effects.cc) binds two effects to a single actor.
+An emitter callback takes a frame and typed graph inputs. It returns an origin,
+a nonzero axis and a strength from zero to one. For example, inside a scene:
+
+```cpp
+effect<Fx::fire, hand>(animation(5, 14, 24), flame(.4, .12)),
+effect<Fx::sparks, hand>(animation(6, 12, 24), streaks(.6, .18, 2, 4))
+```
+
+Length and radius are in scene units. The optional arguments are frequency in
+cycles per second, strand count (1–128), edge and core colors (0xRRGGBB), and
+a seed. A flame grows along the axis with a persistent root. Streaks travel in
+cycles with tapered tips. They use the current emitter transform, so moving a
+hand moves the entire stroke. Neither brush retains a particle history.
+
+After `player.evaluate(frame)`, pass the triangles in `player.get<Fx::fire>()`
+to your renderer as two-sided emissive faces. Each face has vertices `a`, `b`,
+`c` and an `rgb` color. Depth testing and bloom belong to the renderer. The
+mesh is empty outside its inclusive clip or at zero strength. Seeking and
+parallel frame batches sample the same phase for the same frame and seed.
