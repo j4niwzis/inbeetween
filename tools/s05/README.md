@@ -113,8 +113,8 @@ consteval auto squat() {
 inline constexpr auto shot = squat();
 inline constexpr auto plan = compile<shot>();
 inline constexpr auto solo = select<Front>(shot);
-static_assert(plan.layout<SewnAction>().level.size() == 8);
-static_assert(compile<solo>().layout<SewnAction>().level.size() == 7);
+static_assert(plan.layout<SewnAction>().level.size() == 9);
+static_assert(compile<solo>().layout<SewnAction>().level.size() == 8);
 ```
 
 The shot keeps its typed authoring tree. The feed type completes the graph at

@@ -4,6 +4,8 @@ Inbetween is a C++26 animation editor built with Skiff. The current example is a
 
 See the [character animation architecture](docs/animation.md) for the design and verification plan. [Roadmap #25](https://github.com/j4niwzis/inbeetween/issues/25) tracks the work and its dependencies.
 
+See [directing an ensemble](docs/ensemble.md) for the C++26 scene API, perspective cuts, character entrances and prop interactions.
+
 ## Try the editor
 
 For a four-second camera move, drag the viewport to the starting angle, click **360° loop**, then **Play**. The editor places four linear camera keys a quarter turn apart. This preset is only available on an empty camera track.

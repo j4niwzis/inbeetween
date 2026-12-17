@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 export module inbetween.direction;
 import std;
+export import inbetween.topology;
 export import inbetween.expression;
 export import inbetween.frame;
 export import inbetween.illustration;
@@ -295,7 +296,12 @@ template <auto& Story, class... Id> struct Plan {
     return Player<Story, Feed, Id...>(std::move(take), std::move(feed), std::move(patterns));
   }
 };
+#include "ensemble.inc"
+
 template <auto& Story> consteval auto compile() {
-  return []<class Subject, class... Id>(const Shot<Subject, Id...>&) { return Plan<Story, Id...>{}; }(Story);
+  if constexpr (requires { Story.parts; })
+    return EnsemblePlan<Story>{};
+  else
+    return []<class Subject, class... Id>(const Shot<Subject, Id...>&) { return Plan<Story, Id...>{}; }(Story);
 }
 } // namespace ib::direction
