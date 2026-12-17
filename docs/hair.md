@@ -41,11 +41,20 @@ on each step. Root and bend are dimensionless per-iteration gains in [0, 1].
 Keep step frequency, iterations and guide resolution fixed when tuning them.
 Drag is in inverse seconds. The root is fixed to the skull at every step.
 
-This first pass uses discrete one-way contact with conservative constant
-guide radii. Very fast collisions can tunnel. Obstacle motion must leave
-pinned roots clear. Locks can pass through each other. Hair applies no force
-to clothing. Existing illustration meshes need explicit groom binding and
-a surface consumer. The legacy actor path is unchanged.
+Set `Groom::self_contact` to separate different locks. Binding rejects
+overlapping guide capsules, including overlaps away from the roots.
+During a step the solver sweeps the segment bounds along X, filters
+the other axes, then moves both guides according to the closest points
+and their free endpoints. Pinned roots never move. With the default
+`false` there is no pair pass. `Groom::contact_iterations` (default 0)
+adds root-to-tip length and contact passes after the curvature solves
+to reduce residual stretch under load.
+
+Contacts use constant guide radii. They do not test rendered triangles
+or a lock against itself. Very fast collisions can tunnel. Obstacle
+motion must leave pinned roots clear. Contacts with clothing are one-way.
+Existing illustration meshes need explicit groom binding and a surface
+consumer. The legacy actor path is unchanged.
 
 Build `hair_test` and run `ctest -R '^hair$'`. The test checks a drop,
 turn, reversal and stop, compares states at shared timestamps, and measures

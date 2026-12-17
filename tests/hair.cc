@@ -138,6 +138,42 @@ void air() {
   check(norm(tip(a) - groom.locks.front().rest.back()) < 1.e-10);
   check(tip(b).y > .005);
 }
+Boundary emptyRoom(SceneTime) {
+  return {{}, {}, {}, {}};
+}
+void neighbors() {
+  Groom groom;
+  groom.self_contact = true;
+  groom.contact_iterations = 3;
+  groom.drag = 0;
+  for (double sign : {-1., 1.})
+    groom.locks.push_back(
+        {{{sign * .012, 0, 0}, {sign * .012, 0, -.04}, {sign * .012, 0, -.08}}, ib::rig::y, .01, .004});
+  auto run = [&](bool enabled) {
+    groom.self_contact = enabled;
+    auto track = ib::hair::track<Part::fringe, emptyRoom>(groom, ib::Rate(240));
+    for (auto& guide : track.initial)
+      guide.velocity.back().x = -guide.position.back().x * 120;
+    ib::Simulation sim(track);
+    auto state = sim.advance_to({ib::Rational(1, 240)});
+    return state.get().get<Part::fringe>();
+  };
+  auto free = run(false), constrained = run(true);
+  auto separation = [](const State& result) {
+    auto tip = [&](std::size_t n) {
+      auto& p = result[n].position;
+      return ib::collision::Capsule{p[1], p[2], .01};
+    };
+    return ib::collision::clearance(tip(0), tip(1));
+  };
+  check(separation(free) < -.001);
+  check(separation(constrained) > -1.e-6);
+  for (unsigned i : {0, 1})
+    check(constrained[i].position.front() == groom.locks[i].rest.front());
+  check(norm(constrained[0].position.back() + constrained[1].position.back() -
+             ib::rig::z * (2 * constrained[0].position.back().z)) < 1.e-9);
+  check(constrained == run(true));
+}
 void invalid() {
   auto reject = [](Groom groom) {
     try {
@@ -154,11 +190,19 @@ void invalid() {
   groom.locks[0].rest[3] = {};
   reject(groom);
   groom = style();
+  groom.self_contact = true;
+  groom.contact_iterations = 3;
+  groom.locks[1].rest.back() = groom.locks[0].rest.back();
+  reject(groom);
+  groom.locks[1] = groom.locks[0];
+  reject(groom);
+  groom = style();
   groom.drag = -1;
   reject(groom);
 }
 } // namespace
 int main() {
+  neighbors();
   air();
   invalid();
   auto reference = study(240);

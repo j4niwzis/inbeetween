@@ -19,6 +19,8 @@ struct Groom {
   std::vector<Lock> locks;
   double bend = .26, root = .65, drag = 8.;
   unsigned iterations = 10;
+  bool self_contact = false;
+  unsigned contact_iterations = 0;
 };
 struct Boundary {
   rig::Rigid skull;
@@ -66,7 +68,11 @@ inline void validate(const Boundary& input) {
 }
 // Closest pair on the two axes. Clamp the guide parameter again when
 // the obstacle witness falls beyond a cap. A zero length obstacle is a sphere.
-inline void contact(Vector& a, Vector& b, bool pinned, double radius, const Capsule& c) {
+struct Pair {
+  double s, t;
+  Vector delta;
+};
+inline Pair witnesses(Vector a, Vector b, const Capsule& c) {
   auto u = b - a, v = c.end - c.start, w = a - c.start;
   auto uu = dot(u, u), uv = dot(u, v), vv = dot(v, v), uw = dot(u, w), vw = dot(v, w);
   auto det = uu * vv - uv * uv;
@@ -74,7 +80,10 @@ inline void contact(Vector& a, Vector& b, bool pinned, double radius, const Caps
   double s = det > 1.e-14 * uu * vv ? clamp((uv * vw - vv * uw) / det) : 0.;
   double t = vv > 0 ? clamp((vw + uv * s) / vv) : 0.;
   s = uu > 0 ? clamp((uv * t - uw) / uu) : 0.;
-  auto delta = w + u * s - v * t;
+  return {s, t, w + u * s - v * t};
+}
+inline void contact(Vector& a, Vector& b, bool pinned, double radius, const Capsule& c) {
+  auto [s, t, delta] = witnesses(a, b, c);
   auto d2 = dot(delta, delta), r = radius + c.radius;
   if (d2 >= r * r)
     return;
@@ -86,39 +95,98 @@ inline void contact(Vector& a, Vector& b, bool pinned, double radius, const Caps
   a = a + correction * left;
   b = b + correction * s;
 }
-inline void solve(const Lock& lock, const Groom& groom, const Boundary& input, Guide& guide, double dt) {
-  auto& p = guide.position;
-  auto& v = guide.velocity;
-  auto& rest = lock.rest;
-  auto old = p;
-  p[0] = input.skull.apply(rest[0]);
-  auto decay = std::exp(-groom.drag * dt);
-  for (std::size_t i = 1; i < p.size(); ++i)
-    p[i] = p[i] + (input.air + (v[i] - input.air) * decay + input.gravity * dt) * dt;
-  for (unsigned pass = 0; pass < groom.iterations; ++pass) {
-    // Match the groom's discrete curvature, with a clamped root tangent.
-    p[1] = p[1] + (input.skull.apply(rest[1]) - p[1]) * groom.root;
-    for (std::size_t i = 1; i + 1 < p.size(); ++i) {
-      auto target = input.skull.rotate(rest[i - 1] + rest[i + 1] - rest[i] * 2);
-      auto error = (p[i - 1] + p[i + 1] - p[i] * 2 - target) * (groom.bend / (i == 1 ? 5. : 6.));
-      if (i != 1)
-        p[i - 1] = p[i - 1] - error;
-      p[i] = p[i] + error * 2;
-      p[i + 1] = p[i + 1] - error;
+// A segment has two free endpoints except at a scalp anchor. Distribute
+// the correction over both locks in proportion to the witness weights.
+struct Edge {
+  std::size_t lock, end;
+  Vector low, high;
+};
+inline void separate(State& state, const Groom& groom, std::vector<Edge>& edges) {
+  edges.clear();
+  for (std::size_t n = 0; n < state.size(); ++n) {
+    auto& p = state[n].position;
+    double r = groom.locks[n].width;
+    for (std::size_t k = 1; k < p.size(); ++k) {
+      auto a = p[k - 1], b = p[k];
+      edges.push_back({n,
+                       k,
+                       {std::min(a.x, b.x) - r, std::min(a.y, b.y) - r, std::min(a.z, b.z) - r},
+                       {std::max(a.x, b.x) + r, std::max(a.y, b.y) + r, std::max(a.z, b.z) + r}});
     }
-    for (std::size_t i = 1; i < p.size(); ++i) {
-      auto delta = p[i] - p[i - 1];
-      auto error = (delta - unit(delta) * norm(rest[i] - rest[i - 1])) * (i == 1 ? 1. : .5);
-      if (i != 1)
-        p[i - 1] = p[i - 1] + error;
-      p[i] = p[i] - error;
-    }
-    for (auto& c : input.obstacles)
-      for (std::size_t i = 1; i < p.size(); ++i)
-        contact(p[i - 1], p[i], i == 1, lock.width, c);
   }
-  for (std::size_t i = 0; i < p.size(); ++i)
-    v[i] = (p[i] - old[i]) * (1 / dt);
+  std::ranges::sort(edges, {}, [](const Edge& e) { return std::tuple{e.low.x, e.lock, e.end}; });
+  for (auto i = edges.begin(); i != edges.end(); ++i)
+    for (auto j = i + 1; j != edges.end() && j->low.x <= i->high.x; ++j) {
+      if (i->lock == j->lock || j->low.y > i->high.y || j->high.y < i->low.y || j->low.z > i->high.z ||
+          j->high.z < i->low.z)
+        continue;
+      auto& p = state[i->lock].position;
+      auto& q = state[j->lock].position;
+      auto a = i->end, b = j->end;
+      double r = groom.locks[j->lock].width;
+      auto [s, t, delta] = witnesses(p[a - 1], p[a], {q[b - 1], q[b], r});
+      auto distance = norm(delta), limit = groom.locks[i->lock].width + r;
+      if (distance >= limit)
+        continue;
+      double u = a == 1 ? 0. : 1 - s, v = b == 1 ? 0. : 1 - t;
+      auto sum = u * u + s * s + v * v + t * t;
+      if (sum < 1.e-12 || distance < 1.e-12)
+        throw collision::Unresolved("Overlapping hair anchors or coincident guides");
+      auto push = delta * ((limit - distance) / (distance * sum));
+      p[a - 1] = p[a - 1] + push * u;
+      p[a] = p[a] + push * s;
+      q[b - 1] = q[b - 1] - push * v;
+      q[b] = q[b] - push * t;
+    }
+}
+inline void solve(const Lock& lock, const Groom& groom, const Boundary& input, Guide& guide) {
+  auto& p = guide.position;
+  auto& rest = lock.rest;
+  // Match the groom's discrete curvature, with a clamped root tangent.
+  p[1] = p[1] + (input.skull.apply(rest[1]) - p[1]) * groom.root;
+  for (std::size_t i = 1; i + 1 < p.size(); ++i) {
+    auto target = input.skull.rotate(rest[i - 1] + rest[i + 1] - rest[i] * 2);
+    auto error = (p[i - 1] + p[i + 1] - p[i] * 2 - target) * (groom.bend / (i == 1 ? 5. : 6.));
+    if (i != 1)
+      p[i - 1] = p[i - 1] - error;
+    p[i] = p[i] + error * 2;
+    p[i + 1] = p[i + 1] - error;
+  }
+  for (std::size_t i = 1; i < p.size(); ++i) {
+    auto delta = p[i] - p[i - 1];
+    auto error = (delta - unit(delta) * norm(rest[i] - rest[i - 1])) * (i == 1 ? 1. : .5);
+    if (i != 1)
+      p[i - 1] = p[i - 1] + error;
+    p[i] = p[i] - error;
+  }
+}
+inline void project(const Groom& groom, const Boundary& input, State& state) {
+  std::vector<Edge> edges;
+  auto contacts = [&] {
+    if (groom.self_contact)
+      separate(state, groom, edges);
+    for (auto [lock, guide] : std::views::zip(groom.locks, state)) {
+      auto& p = guide.position;
+      for (auto& c : input.obstacles)
+        for (std::size_t i = 1; i < p.size(); ++i)
+          contact(p[i - 1], p[i], i == 1, lock.width, c);
+    }
+  };
+  for (unsigned pass = 0; pass < groom.iterations; ++pass) {
+    for (auto [lock, guide] : std::views::zip(groom.locks, state))
+      solve(lock, groom, input, guide);
+    contacts();
+  }
+  // Alternate a root-to-tip length projection with hard contacts.
+  // Rest curvature must not keep pulling touching locks into each other.
+  for (unsigned pass = 0; pass < groom.contact_iterations; ++pass) {
+    for (auto [lock, guide] : std::views::zip(groom.locks, state)) {
+      auto& p = guide.position;
+      for (std::size_t k = 1; k < p.size(); ++k)
+        p[k] = p[k - 1] + unit(p[k] - p[k - 1]) * norm(lock.rest[k] - lock.rest[k - 1]);
+    }
+    contacts();
+  }
 }
 } // namespace ib::hair::detail
 
@@ -146,6 +214,20 @@ inline State bind(const Groom& groom, const Boundary& input) {
       for (std::size_t i = 1; i < p.size(); ++i)
         if (collision::clearance({guide.position[i - 1], guide.position[i], lock.width}, c) < -1.e-10)
           throw std::invalid_argument("Bind hair outside contact proxies");
+  }
+  if (groom.self_contact) {
+    for (std::size_t i = 0; i < result.size(); ++i)
+      for (std::size_t j = 0; j < i; ++j) {
+        auto& a = result[i].position;
+        auto& b = result[j].position;
+        for (std::size_t u = 1; u < a.size(); ++u)
+          for (std::size_t v = 1; v < b.size(); ++v) {
+            Capsule c{b[v - 1], b[v], groom.locks[j].width};
+            auto pair = detail::witnesses(a[u - 1], a[u], c);
+            if (norm(pair.delta) + 1.e-10 < groom.locks[i].width + c.radius)
+              throw std::invalid_argument(std::format("Overlapping hair guides {} and {} at bind", j, i));
+          }
+      }
   }
   return result;
 }
@@ -181,8 +263,18 @@ template <auto Id, auto& Sample> State advance(Step step, Previous<Id, State> pr
   auto input = Sample(SceneTime{control.start.seconds + step.time.seconds});
   detail::validate(input);
   auto state = prior.value;
-  for (auto [lock, guide] : std::views::zip(control.groom.locks, state))
-    detail::solve(lock, control.groom, input, guide, step.seconds_per_step.value());
+  auto dt = step.seconds_per_step.value();
+  auto decay = std::exp(-control.groom.drag * dt);
+  for (auto [lock, guide] : std::views::zip(control.groom.locks, state)) {
+    auto& p = guide.position;
+    p.front() = input.skull.apply(lock.rest.front());
+    for (std::size_t i = 1; i < p.size(); ++i)
+      p[i] = p[i] + (input.air + (guide.velocity[i] - input.air) * decay + input.gravity * dt) * dt;
+  }
+  detail::project(control.groom, input, state);
+  for (auto [now, before] : std::views::zip(state, prior.value))
+    for (std::size_t i = 0; i < now.position.size(); ++i)
+      now.velocity[i] = (now.position[i] - before.position[i]) * (1 / dt);
   return state;
 }
 template <auto Id, auto& Sample> using Track = Driver<Id, advance<Id, Sample>>;
