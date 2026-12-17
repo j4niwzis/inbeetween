@@ -40,7 +40,7 @@ target_link_libraries(arm PRIVATE Eigen3::Eigen)
 target_sources(arm PUBLIC FILE_SET CXX_MODULES FILES
   src/math.cc src/timeline.cc src/simulation.cc src/checkpoint.cc src/history.cc src/time.cc
   src/topology.cc src/atlas.cc src/binding.cc src/ring_surface.cc src/distance.cc src/collision.cc src/exchange.cc src/constraints.cc
-  src/articulation.cc src/skinning.cc src/human.cc src/profile.cc src/upper_body.cc src/tissue.cc src/actuation.cc src/motion.cc src/reach.cc
+  src/articulation.cc src/skinning.cc src/human.cc src/hand.cc src/profile.cc src/upper_body.cc src/tissue.cc src/actuation.cc src/motion.cc src/reach.cc
   src/geometry.cc src/cloth.cc src/tailoring.cc src/trousers.cc src/wardrobe.cc src/skeleton.cc src/garment.cc src/bake.cc src/archive.cc
   src/snapshot.cc src/lifetime.cc src/arena.cc src/workers.cc src/frame.cc
   src/raster.cc src/folds.cc src/tensor.cc src/differentiation.cc src/graph.cc src/expression.cc src/bend.cc src/arm.cc)
@@ -93,6 +93,9 @@ add_test(NAME tissue COMMAND tissue_test)
 add_executable(human_test tests/human.cc)
 target_link_libraries(human_test PRIVATE arm)
 add_test(NAME human COMMAND human_test)
+add_executable(hand_test tests/hand.cc)
+target_link_libraries(hand_test PRIVATE arm)
+add_test(NAME hand COMMAND hand_test)
 add_executable(atlas_test tests/atlas.cc)
 target_link_libraries(atlas_test PRIVATE arm)
 add_test(NAME atlas COMMAND atlas_test)

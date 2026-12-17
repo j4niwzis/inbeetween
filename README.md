@@ -31,7 +31,7 @@ Use Git, Ninja, CMake 4.3.4 or newer and a C++26 toolchain with `import std`. Us
 ```sh
 cmake -S . -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++
-cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test topology_test collision_test exchange_test constraints_test differentiation_test atlas_test human_test tissue_test actuation_test motion_test profile_test upper_body_test skinning_test -j 2
+cmake --build build/desktop --target inbetween render core_test expression_test timeline_test simulation_test history_test bake_demo bake_test frame_test tensor_test arena_test topology_test collision_test exchange_test constraints_test differentiation_test atlas_test human_test hand_test tissue_test actuation_test motion_test profile_test upper_body_test skinning_test -j 2
 ctest --test-dir build/desktop --output-on-failure
 ./build/desktop/inbetween
 ```
@@ -248,6 +248,7 @@ The [differentiation guide](docs/differentiation.md) covers parameter directions
 | `inbetween.upper_body` | Continuous upper torso, distributed neck pitch and collar gauge |
 | `inbetween.skinning` | Fitted bind frames and sparse linear or dual quaternion deformation |
 | `inbetween.human` | Bilateral control rig from segment lengths and synthetic motion laws |
+| `inbetween.hand` | [Articulated hands](docs/hand.md), bounded joint motion and capsule contact |
 | `inbetween.atlas` | Rigid landmark registration and local attachment coordinates for changing leg proportions |
 | `inbetween.topology` | Typed indices, asset frames, immutable rest geometry and independent poses |
 | `inbetween.binding` | Surface and volume attachments with reciprocal load transfer |
